@@ -709,11 +709,11 @@ kbd, .kbd {
 .plate-marker { transition: transform 380ms var(--spring-ui); will-change: transform; }
 
 @media (prefers-reduced-motion: reduce) {
-  .scene-root[data-enter] { animation: fade-in 200ms ease-out both !important; }
+  .scene-root[data-enter]:not([data-enter^="vt"]) { animation: fade-in 200ms ease-out both !important; }
   .scene-root[data-enter] .plane { animation: none !important; }
   .plate-marker { transition: opacity 200ms; }
 }
-:root[data-calm="1"] .scene-root[data-enter] { animation: fade-in 200ms ease-out both !important; }
+:root[data-calm="1"] .scene-root[data-enter]:not([data-enter^="vt"]) { animation: fade-in 200ms ease-out both !important; }
 :root[data-calm="1"] .scene-root[data-enter] .plane { animation: none !important; }
 :root[data-calm="1"] .plate-marker { transition: none; }
 

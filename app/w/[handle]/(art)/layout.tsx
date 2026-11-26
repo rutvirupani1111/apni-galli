@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { loadPublicLane } from "@/lib/lane";
 import { KitDefs } from "@/components/art/kit";
 import { triadVars } from "@/lib/palette";
-import { DeviceToggles, LaneProvider } from "@/components/lane/client";
+import { DeviceToggles, LaneProvider, RemixBuildingLink } from "@/components/lane/client";
 import { LaneHeader, StreetPlate } from "@/components/lane/bits";
 import { laneDna, plateItems, sceneOrder } from "@/components/lane/server";
 
@@ -36,6 +36,7 @@ export default async function LaneLayout({ children, params }: { children: React
                 <a className="btn" href={`/try?remix=${lane.handle}`}>
                   Remix this lane
                 </a>
+                <RemixBuildingLink />
                 <a className="btn" href={`/w/${lane.handle}/map`}>
                   Cover wall
                 </a>

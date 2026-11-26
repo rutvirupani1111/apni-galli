@@ -419,7 +419,7 @@ export function Counter({ handle, services, tz, laneName, replaces }: { handle: 
                 role="button"
                 tabIndex={-1}
                 aria-label="Brass token. Drag it to a free hook, or tap a hook."
-                className={`size-8 cursor-grab rounded-full border-2 border-[#7a5414] bg-[#c9962e] shadow-[inset_0_0_0_3px_#f3d27a] active:cursor-grabbing ${pop ? "token-pop" : ""}`}
+                className={`relative size-8 cursor-grab rounded-full border-2 border-[#7a5414] bg-[#c9962e] shadow-[inset_0_0_0_3px_#f3d27a] after:absolute after:-inset-[8px] after:rounded-full after:content-[''] active:cursor-grabbing ${pop ? "token-pop" : ""}`}
                 style={{ touchAction: "none", transform: drag ? `translate(${drag.x - (jarRef.current?.getBoundingClientRect().left ?? 0) - 28}px, ${drag.y - (jarRef.current?.getBoundingClientRect().top ?? 0) - 28}px) scale(1.15)` : undefined, position: drag ? "relative" : undefined, zIndex: 20, opacity: busy && !drag ? 0 : 1 }}
                 onPointerDown={onDown}
                 onPointerMove={onMove}

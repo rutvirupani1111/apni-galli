@@ -35,7 +35,16 @@ const NOTICE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta
 export async function proxy(req: NextRequest) {
   const handle = req.nextUrl.pathname.split("/")[2]?.toLowerCase();
   if (!handle || !/^[a-z0-9][a-z0-9-]{2,29}$/.test(handle)) return NextResponse.next();
-  if (!(await isSuspended(handle))) return NextResponse.next();
+  if (!(await isSuspended(handle))) {
+    // ?plain=1 on any building is the Plain Lane: the same content and actions, no art
+    if (req.nextUrl.searchParams.get("plain") === "1" && !req.nextUrl.pathname.endsWith("/plain")) {
+      const to = req.nextUrl.clone();
+      to.pathname = `/w/${handle}/plain`;
+      to.searchParams.delete("plain");
+      return NextResponse.redirect(to, 307);
+    }
+    return NextResponse.next();
+  }
   return new NextResponse(NOTICE, { status: 451, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
 }
 

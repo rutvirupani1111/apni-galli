@@ -145,7 +145,7 @@ export default async function CoverWall({ params }: { params: Promise<{ handle: 
         <ol className="tin mt-5 flex items-center gap-1 overflow-x-auto rounded-md p-2" aria-label="Street order">
           {order.map((s, i) => (
             <li key={s} className="flex items-center gap-1">
-              <WalkLink href={s === "gate" ? `/w/${handle}` : `/w/${handle}/${s}`} className="mono flex min-h-11 items-center gap-1.5 rounded px-2 text-xs uppercase hover:bg-[#1e1b18]/10" label={SCENE_META[s].name}>
+              <WalkLink href={s === "gate" ? `/w/${handle}` : `/w/${handle}/${s}`} className="mono flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded px-2 text-xs uppercase hover:bg-[#1e1b18]/10" label={SCENE_META[s].name}>
                 <span className="h-5 w-6">{SCENE_ICON[s]}</span>
                 <span className="hidden sm:inline">{SCENE_META[s].name}</span>
               </WalkLink>

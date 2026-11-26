@@ -2,7 +2,7 @@
 // Small visitor islands. No animation library: WAAPI, CSS springs and the View Transitions API keep the
 // visitor bundle small.
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 
 const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
@@ -268,7 +268,7 @@ export function LaneProvider({ handle, scenes, children }: { handle: string; sce
             delete html.dataset.vt;
             walking.current = null;
           });
-        }, 360);
+        }, 260);
         return;
       }
 
@@ -469,6 +469,19 @@ export function OpenDot() {
       className="inline-block size-2.5 rounded-full border border-[#1e1b18]"
       style={{ background: open === undefined ? "var(--tin)" : open ? "var(--mint-enamel)" : "var(--sindoor)", boxShadow: open ? "0 0 0 3px color-mix(in srgb, var(--mint-enamel) 40%, transparent)" : undefined }}
     />
+  );
+}
+
+/** "Remix this building": the building you are standing in, borrowed into a lane you own. Hidden on the cover wall. */
+export function RemixBuildingLink() {
+  const { handle } = useLane();
+  const path = usePathname() ?? "";
+  const scene = path.split("/")[3] || "gate";
+  if (!["gate", "window", "counter", "menu", "postbox", "notice", "loft", "rooftop"].includes(scene)) return null;
+  return (
+    <a className="btn" href={`/studio/remix?from=${handle}&scene=${scene}`}>
+      Remix this building
+    </a>
   );
 }
 

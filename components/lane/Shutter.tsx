@@ -194,7 +194,7 @@ export function Shutter({ sign, toran, initialLine, initialOpen, asof, chit, nam
           </div>
           {/* bottom rail with padlock hasp: the lock hangs on it only while the shop is shut */}
           <div className="absolute inset-x-0 bottom-0 h-4 border-t-2 border-[#1e1b18]" style={{ background: "color-mix(in srgb, var(--tin) 45%, #1e1b18)" }}>
-            <svg viewBox="0 0 44 34" className="absolute bottom-1 left-1/2 h-[34px] w-11 -translate-x-1/2" aria-hidden="true">
+            <svg viewBox="0 0 44 34" className={`absolute bottom-1 left-1/2 h-[34px] w-11 -translate-x-1/2 ${slotOpen ? "hidden" : ""}`} aria-hidden="true">
               <rect x="6" y="4" width="32" height="12" rx="2" fill="color-mix(in srgb, var(--tin) 70%, #1e1b18)" stroke="#1e1b18" strokeWidth="1.5" />
               <circle cx="11" cy="10" r="1.6" fill="#1e1b18" />
               <circle cx="33" cy="10" r="1.6" fill="#1e1b18" />
