@@ -5,9 +5,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { EmptyDesk } from "./EmptyDesk";
+import { RowsSkeleton } from "./Skeleton";
 
 type Item = { type: "chit" | "booking" | "subscriber"; id: string; lane_id: string; status: string; at: string; updated_at: string; data: Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
-type Hisaab = { bookings_today: number; unanswered: number; to_prepare: number; paid_today: number };
+type Hisaab = { bookings_today: number; unanswered: number; to_prepare: number; paid_today: number; to_confirm: number; needs_you: number };
+
+// Each Hisaab number opens exactly the rows it counts: the server filters the list with the same predicate.
+const TILES: { label: string; key: keyof Hisaab; view: string }[] = [
+  { label: "Aaj ki bookings", key: "bookings_today", view: "bk_today" },
+  { label: "Bina jawab chits", key: "unanswered", view: "unanswered" },
+  { label: "Orders banane hain", key: "to_prepare", view: "prepare" },
+  { label: "UPI mila (aaj)", key: "paid_today", view: "paid_today" },
+];
+const VIEW_LABEL: Record<string, string> = { bk_today: "Aaj ki bookings", unanswered: "Bina jawab chits", prepare: "Orders banane hain", paid_today: "UPI mila (aaj)", needs_you: "Aapka intezaar" };
+// a row that an action closes leaves the open views at once (undo brings it back)
+const CLOSED = new Set(["archived", "done", "declined", "cancelled", "unsubscribed"]);
 type Op = { op_id: string; kind: string; type: Item["type"]; id: string; payload?: Record<string, string>; prev: string; at: number; label: string };
 
 const rs = (p: number) => "₹" + (p / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
@@ -97,6 +109,7 @@ const statusTone: Record<string, string> = {
 export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { desk: string; name: string; demo?: boolean; handle?: string | null; savedViews?: { id: string; name: string; filter: Record<string, string> }[] }) {
   const [items, setItems] = useState<Item[] | null>(null);
   const [hisaab, setHisaab] = useState<Hisaab | null>(null);
+  const [total, setTotal] = useState<number | null>(null);
   const [filter, setFilter] = useState<{ type: string; status: string; q: string; day: string }>({ type: "", status: "open", q: "", day: "" });
   const [cur, setCur] = useState(0);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -137,6 +150,7 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
         });
         setItems(local);
         setHisaab(j.hisaab);
+        setTotal(typeof j.total === "number" ? j.total : null);
       } catch {
         setOffline(true);
       }
@@ -147,6 +161,7 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
   useEffect(() => {
     etag.current = null;
     setItems(null);
+    setCur(0);
     load(true);
   }, [load]);
 
@@ -259,9 +274,14 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
     return () => window.clearTimeout(t);
   }, [toast]);
 
-  const list = items ?? [];
-  const current = list[cur];
+  // the open views (and the Hisaab views) drop a row the moment an action closes it; "Sab" and "Archive" keep it
+  const keepClosed = filter.status === "" || CLOSED.has(filter.status);
+  const list = useMemo(() => (items ?? []).filter((x) => keepClosed || !CLOSED.has(x.status)), [items, keepClosed]);
   const opened = list.find((x) => x.id === openId) ?? null;
+  useEffect(() => {
+    if (cur > list.length - 1) setCur(Math.max(0, list.length - 1));
+  }, [cur, list.length]);
+  const hisaabView = VIEW_LABEL[filter.status] ?? null;
 
   const open = useCallback(
     (it: Item) => {
@@ -419,33 +439,47 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
           Demo Galla: sirf woh chits, bookings aur orders jo aapne demo galliyon pe bheje. Yahan se jawab do, phir apni chit ka link kholo.
         </p>
       )}
-      {/* Hisaab strip */}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-[repeat(4,1fr)_auto]" aria-label="Hisaab, aaj ke numbers">
-        {[
-          ["Aaj ki bookings", hisaab?.bookings_today, "today-bk"],
-          ["Bina jawab chits", hisaab?.unanswered, "unans"],
-          ["Orders banane hain", hisaab?.to_prepare, "prep"],
-          ["UPI mila (aaj)", hisaab?.paid_today, "paid"],
-        ].map(([label, n, k]) => (
-          <div key={k as string} className="tin rounded-md px-3 py-2" style={{ boxShadow: "var(--shadow-paper-sm)" }}>
-            <p className="mono text-[0.7rem] uppercase">{label}</p>
-            <p className="mast text-3xl leading-none">{n ?? <span className="skel inline-block h-7 w-8 align-middle" />}</p>
-          </div>
-        ))}
+      {/* Hisaab strip: each number is a door to exactly the rows it counts */}
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-[repeat(4,1fr)_auto]" role="group" aria-label="Hisaab, aaj ke numbers. Number pe tap karo, wahi list khulegi.">
+        {TILES.map((t) => {
+          const on = filter.status === t.view;
+          return (
+            <button
+              key={t.view}
+              type="button"
+              aria-pressed={on}
+              className="hisaab-tile tin rounded-md px-3 py-2 text-left"
+              style={{ boxShadow: on ? "inset 0 0 0 3px var(--lane-a), var(--shadow-paper-sm)" : "var(--shadow-paper-sm)" }}
+              onClick={() => setFilter(on ? { type: "", status: "open", q: "", day: "" } : { type: "", status: t.view, q: "", day: "" })}
+            >
+              <span className="mono block text-[0.7rem] uppercase">{t.label}</span>
+              <span className="mast block text-3xl leading-none">
+                {hisaab ? hisaab[t.key] : <span className="skel inline-block h-7 w-8 align-middle" />}
+                {!hisaab && " "}
+              </span>
+            </button>
+          );
+        })}
         <div className="relative col-span-2 flex items-end justify-center sm:col-span-1" aria-hidden="true">
-          <svg viewBox="0 0 70 56" className="h-14 w-16">
+          {/* the galla box: a coin drops into its slot when a booking is confirmed or an order is paid */}
+          <svg key={`box-${coin}`} viewBox="0 0 70 56" className="relative z-[1] h-14 w-16" style={{ animation: coin ? "box-bump 700ms linear both" : undefined }}>
             <rect x="4" y="22" width="62" height="32" rx="3" fill="#7a3b1e" stroke="#1e1b18" strokeWidth="2" />
             <rect x="24" y="22" width="22" height="4" fill="#1e1b18" />
-            <text x="35" y="44" textAnchor="middle" style={{ fontFamily: "var(--f-sign)", fontSize: 12, fill: "#fff4e0" }}>
+            <path d="M8 30 h54" stroke="#c9962e" strokeWidth="1.5" strokeDasharray="2 3" />
+            <text x="35" y="45" textAnchor="middle" style={{ fontFamily: "var(--f-sign)", fontSize: 12, fill: "#fff4e0" }}>
               गल्ला
             </text>
           </svg>
           {coin > 0 && (
-            <span key={coin} className="absolute left-1/2 top-0 size-5 -translate-x-1/2 rounded-full border-2 border-[#7a5414] bg-[#c9962e]" style={{ animation: "coin-drop 620ms var(--spring-stamp) forwards" }} />
+            <span key={coin} className="absolute bottom-[30px] left-1/2 z-0 size-5 rounded-full border-2 border-[#7a5414] bg-[#c9962e]" style={{ marginLeft: -10, boxShadow: "inset 0 0 0 3px #f3d27a", animation: "coin-drop 700ms var(--spring-ui) forwards" }} />
           )}
-          <style>{`@keyframes coin-drop{0%{transform:translate(-50%,-30px);opacity:1}70%{transform:translate(-50%,14px);opacity:1}100%{transform:translate(-50%,20px);opacity:0}}`}</style>
         </div>
       </div>
+      {hisaab && hisaab.needs_you > 0 && filter.status !== "needs_you" && (
+        <button type="button" className="mono mt-2 min-h-11 text-left text-sm underline decoration-2 underline-offset-4" onClick={() => setFilter({ type: "", status: "needs_you", q: "", day: "" })}>
+          {hisaab.needs_you} {hisaab.needs_you === 1 ? "cheez" : "cheezein"} aapka intezaar kar rahi {hisaab.needs_you === 1 ? "hai" : "hain"}: jawab ya pakka karna baaki
+        </button>
+      )}
 
       <div className="mt-4 grid gap-4 lg:grid-cols-[200px_minmax(0,1fr)_minmax(0,1.1fr)]">
         {/* filter rail */}
@@ -538,25 +572,30 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
         </aside>
 
         {/* list */}
-        <section aria-label="Inbox" className={`min-w-0 ${items?.length === 0 ? "lg:col-span-2" : ""}`}>
-          <ul className="flex flex-col gap-2" role="listbox" aria-label="Galla entries. J and K move, Enter opens.">
-            {items === null &&
-              Array.from({ length: 5 }, (_, i) => (
-                <li key={i} className="chit h-[92px] px-4 pt-4">
-                  <div className="skel h-4 w-1/3" />
-                  <div className="skel mt-2 h-3 w-2/3" />
-                  <div className="skel mt-2 h-3 w-1/4" />
-                </li>
-              ))}
-            {items?.length === 0 &&
+        <section aria-label="Inbox" className={`min-w-0 ${items !== null && list.length === 0 ? "lg:col-span-2" : ""}`}>
+          {hisaabView && items !== null && (
+            <p className="mono mb-2 flex flex-wrap items-center gap-2 text-xs uppercase">
+              <span className="rounded-sm bg-[#1e1b18] px-1.5 py-0.5 text-[var(--haldi)]">Hisaab: {hisaabView}</span>
+              <span>
+                {list.length} {total !== null && total > list.length ? `of ${total}` : ""} {list.length === 1 ? "row" : "rows"}
+              </span>
+              <button type="button" className="min-h-11 underline" onClick={() => setFilter({ type: "", status: "open", q: "", day: "" })}>
+                hatao
+              </button>
+            </p>
+          )}
+          <ul className="flex flex-col gap-2" role="listbox" aria-label="Galla entries. J and K move, Enter opens." aria-busy={items === null}>
+            {items === null && <RowsSkeleton />}
+            {items !== null &&
+              list.length === 0 &&
               (filter.status === "open" && !filter.type && !filter.q && !filter.day ? (
                 <li>
                   <EmptyDesk demo={demo} handle={handle} />
                 </li>
               ) : (
                 <li className="desk-empty text-center">
-                  <p className="sign text-2xl">Is filter mein kuch nahi</p>
-                  <p className="mt-1 text-[var(--muted)]">{filter.q ? `"${filter.q}" kahin nahi mila.` : "Doosra haal ya din chuno, ya sab dekho."}</p>
+                  <p className="sign text-2xl">{hisaabView ? `${hisaabView}: abhi kuch nahi` : "Is filter mein kuch nahi"}</p>
+                  <p className="mt-1 text-[var(--muted)]">{filter.q ? `"${filter.q}" kahin nahi mila.` : hisaabView ? "Number zero hai, isliye list bhi khaali hai. Kuch aate hi yahan dikhega." : "Doosra haal ya din chuno, ya sab dekho."}</p>
                   <button type="button" className="btn mt-3" onClick={() => setFilter({ type: "", status: "open", q: "", day: "" })}>
                     Filter hatao
                   </button>
@@ -716,8 +755,27 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
 
 function Row({ it, i, active, selected, shake, onClick, onPrimary, onArchive }: { it: Item; i: number; active: boolean; selected: boolean; shake: boolean; onClick: () => void; onPrimary: () => void; onArchive: () => void }) {
   const [dx, setDx] = useState(0);
+  const [fly, setFly] = useState(0);
   const start = useRef<{ x: number; y: number } | null>(null);
   const canPrimary = (it.type === "booking" && it.status === "pending") || (it.type === "chit" && (it.status === "new" || (it.data.kind === "order" && it.status === "read")));
+  // past 80 px the card keeps going off the edge, then the action lands; short of it, it springs back
+  const release = () => {
+    const calm = document.documentElement.dataset.calm === "1" || matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const d = dx > 80 && canPrimary ? 1 : dx < -80 ? -1 : 0;
+    start.current = null;
+    if (!d) return setDx(0);
+    setFly(d);
+    window.setTimeout(
+      () => {
+        if (d > 0) onPrimary();
+        else onArchive();
+        setFly(0);
+        setDx(0);
+      },
+      calm ? 0 : 180,
+    );
+  };
+  const edge = dx > 0 ? (it.type === "chit" && it.data.kind !== "order" ? "Padha" : "Pakka") : "Archive";
   return (
     <li
       data-row={i}
@@ -728,28 +786,37 @@ function Row({ it, i, active, selected, shake, onClick, onPrimary, onArchive }: 
       style={{ animationDelay: `${Math.min(i, 8) * 30}ms` }}
       onTouchStart={(e) => (start.current = { x: e.touches[0].clientX, y: e.touches[0].clientY })}
       onTouchMove={(e) => {
-        if (!start.current) return;
+        if (!start.current || fly) return;
         const x = e.touches[0].clientX - start.current.x;
         const y = e.touches[0].clientY - start.current.y;
-        if (Math.abs(x) > Math.abs(y)) setDx(Math.max(-140, Math.min(140, x)));
+        // a right swipe only moves when there is something to confirm; vertical scroll always wins
+        if (Math.abs(x) > Math.abs(y) * 1.2) setDx(Math.max(-160, Math.min(canPrimary ? 160 : 0, x)));
       }}
-      onTouchEnd={() => {
-        if (dx > 80 && canPrimary) onPrimary();
-        else if (dx < -80) onArchive();
-        setDx(0);
+      onTouchEnd={release}
+      onTouchCancel={() => {
         start.current = null;
+        setDx(0);
       }}
     >
       {dx !== 0 && (
-        <div className="mono absolute inset-0 flex items-center justify-between px-4 text-sm uppercase" style={{ background: dx > 0 ? "var(--mint-enamel)" : "var(--tin)" }} aria-hidden="true">
-          <span>{dx > 0 ? (it.type === "booking" ? "Pakka" : it.data.kind === "order" ? "Pakka" : "Padha") : ""}</span>
-          <span>{dx < 0 ? "Archive" : ""}</span>
+        <div
+          className={`mono absolute inset-0 flex items-center px-4 text-sm uppercase text-[#1e1b18] ${dx > 0 ? "justify-start" : "justify-end"}`}
+          style={{ background: dx > 0 ? "var(--mint-enamel)" : "var(--tin)", boxShadow: `inset ${dx > 0 ? 6 : -6}px 0 0 ${dx > 0 ? "var(--peacock)" : "#77736b"}` }}
+          aria-hidden="true"
+        >
+          <span style={{ opacity: Math.min(1, Math.abs(dx) / 80), transform: `scale(${Math.abs(dx) > 80 ? 1.08 : 1})`, transition: "transform 120ms" }}>{edge}</span>
         </div>
       )}
       <div
         onClick={onClick}
         className={`chit relative flex cursor-pointer gap-3 pb-3 pt-4 ${it.type === "booking" ? "stub px-6" : "px-4"}`}
-        style={{ transform: `translateX(${dx}px)`, transition: dx === 0 ? "transform 330ms var(--spring-ui)" : "none", outline: active ? "3px solid var(--lane-a)" : undefined, outlineOffset: -3, opacity: it.status === "archived" ? 0.6 : 1 }}
+        style={{
+          transform: fly ? `translateX(${fly * 110}%)` : `translateX(${dx}px)`,
+          transition: fly ? "transform 180ms cubic-bezier(.5,0,.9,.4)" : dx === 0 ? "transform 330ms var(--spring-ui)" : "none",
+          outline: active ? "3px solid var(--lane-a)" : undefined,
+          outlineOffset: -3,
+          opacity: it.status === "archived" ? 0.6 : 1,
+        }}
       >
         {selected && <span className="absolute left-1 top-2 size-2.5 rounded-full bg-[var(--rani)]" aria-label="selected" />}
         <div className="min-w-0 flex-1 text-[#1e1b18]">

@@ -9,6 +9,7 @@ import { ChitForm } from "./ChitForm";
 import { Counter } from "./Counter";
 import { MenuBoard } from "./MenuBoard";
 import { MapTap, PostboxForm } from "./bits";
+import { EmptyBoard, EmptyHooks, EmptyNotes, EmptyRack } from "./Empty";
 import { SceneRoot, WalkLink } from "./client";
 import { CoverMotif, FacadeFor, laneDna } from "./server";
 
@@ -36,7 +37,20 @@ export function WindowScene({ lane }: { lane: PublicLane }) {
           </div>
         </div>
         {items.length === 0 ? (
-          <p className="mt-8 text-[var(--muted)]">Khidki abhi khaali hai.</p>
+          <div className="mt-8">
+            <EmptyRack>
+              {lane.doc.scenes.includes("counter") && (
+                <WalkLink className="btn" href={`/w/${lane.handle}/counter`}>
+                  Counter pe poochho
+                </WalkLink>
+              )}
+              {lane.doc.scenes.includes("postbox") && (
+                <WalkLink className="btn" href={`/w/${lane.handle}/postbox`}>
+                  Naya maal aaye to batao
+                </WalkLink>
+              )}
+            </EmptyRack>
+          </div>
         ) : (
           <ul className="mt-6 columns-2 gap-3 sm:gap-4 lg:columns-4">
             {items.map((it, i) => (
@@ -105,9 +119,7 @@ export function CounterScene({ lane, replaces }: { lane: PublicLane; replaces?: 
           </>
         ) : (
           <>
-            <div>
-              <Counter handle={lane.handle} services={svcs} tz={lane.tz} laneName={doc.name} replaces={replaces} />
-            </div>
+            <div>{svcs.length ? <Counter handle={lane.handle} services={svcs} tz={lane.tz} laneName={doc.name} replaces={replaces} /> : <EmptyHooks />}</div>
             <aside>
               <h2 className="sign text-2xl">Kuch aur poochna hai?</h2>
               <ChitForm handle={lane.handle} scene="counter" fields={doc.chitFields} />
@@ -145,7 +157,13 @@ export function MenuScene({ lane }: { lane: PublicLane }) {
               upiName={doc.upi.vpa ? (doc.upi.name ?? doc.name) : null}
             />
           ) : (
-            <p className="text-[var(--muted)]">Board abhi khaali hai.</p>
+            <EmptyBoard>
+              {lane.doc.scenes.includes("counter") && (
+                <WalkLink className="btn" href={`/w/${lane.handle}/counter`}>
+                  Chit bhejo
+                </WalkLink>
+              )}
+            </EmptyBoard>
           )}
         </div>
       </section>
@@ -192,7 +210,7 @@ export function NoticeScene({ lane }: { lane: PublicLane }) {
             <rect width="100%" height="100%" fill={wall} />
           </svg>
           {notes.length === 0 ? (
-            <p className="relative rounded bg-[var(--paper)] p-4 text-[#1e1b18]">Abhi koi note nahi lagi.</p>
+            <EmptyNotes />
           ) : (
             <ul className="relative columns-1 gap-4 sm:columns-2 lg:columns-3">
               {notes.map((n, i) => {

@@ -1,7 +1,68 @@
 "use client";
-// Small visitor islands. No animation library: WAAPI and CSS springs keep the visitor bundle small.
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+// Small visitor islands. No animation library: WAAPI, CSS springs and the View Transitions API keep the
+// visitor bundle small.
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+
+const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
+
+type Walk = "in" | "left" | "right";
+type VT = { finished: Promise<void>; skipTransition: () => void };
+type DocVT = Document & { startViewTransition?: (cb: () => Promise<void> | void) => VT };
+const EASE_TORAN = "cubic-bezier(.65,0,.35,1)";
+
+/** The building a lane link points at: /w/<handle>/<scene>/... ("gate" for the lane root). */
+const sceneOfHref = (href: string) => href.split(/[?#]/)[0].split("/")[3] || "gate";
+
+/** Resolves when the next scene has mounted (SceneRoot announces itself), or after ms: the walk never holds
+ *  the page frozen past that, even on a slow network. */
+function waitForScene(scene: string, ms = 850): Promise<void> {
+  return new Promise((resolve) => {
+    let timer = 0;
+    const on = (e: Event) => {
+      if ((e as CustomEvent<string>).detail === scene) done();
+    };
+    function done() {
+      window.clearTimeout(timer);
+      window.removeEventListener("galli-scene", on);
+      resolve();
+    }
+    timer = window.setTimeout(done, ms);
+    window.addEventListener("galli-scene", on);
+  });
+}
+
+/** Two door leaves over a rect, in CSS 3D: the Toranika door, used as a verb. */
+function doorLeaves(r: { left: number; top: number; width: number; height: number }, z = 60) {
+  const box = document.createElement("div");
+  box.setAttribute("aria-hidden", "true");
+  Object.assign(box.style, { position: "fixed", left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px", perspective: "1600px", zIndex: String(z), pointerEvents: "none" });
+  const leaf = (side: "l" | "r") => {
+    const d = document.createElement("div");
+    Object.assign(d.style, {
+      position: "absolute",
+      top: "0",
+      bottom: "0",
+      width: "50%",
+      [side === "l" ? "left" : "right"]: "0",
+      transformOrigin: side === "l" ? "left center" : "right center",
+      background: "var(--lane-b)",
+      border: "2px solid #1e1b18",
+      backgroundImage: "repeating-linear-gradient(90deg, transparent 0 9px, rgba(0,0,0,.12) 9px 10px)",
+      backfaceVisibility: "hidden",
+    });
+    // a brass ring on each leaf, where a hand would pull it
+    const ring = document.createElement("span");
+    Object.assign(ring.style, { position: "absolute", top: "48%", [side === "l" ? "right" : "left"]: "10%", width: "10px", height: "10px", borderRadius: "50%", border: "2px solid #7a5414", background: "#c9962e" });
+    d.appendChild(ring);
+    box.appendChild(d);
+    return d;
+  };
+  const L = leaf("l");
+  const R = leaf("r");
+  document.body.appendChild(box);
+  return { box, L, R };
+}
 
 export type LiveState = {
   status: { open: boolean; line: string; short: string; reason: string };
@@ -44,7 +105,7 @@ export function beacon(handle: string, scene: string, event: string, from?: stri
 export function LaneProvider({ handle, scenes, children }: { handle: string; scenes: string[]; children: ReactNode }) {
   const router = useRouter();
   const [live, setLive] = useState<LiveState | null>(null);
-  const walking = useRef<{ href: string } | null>(null);
+  const walking = useRef<{ href: string; skip?: () => void } | null>(null);
 
   const refreshLive = useCallback(() => {
     fetch(`/api/w/${handle}/live`)
@@ -67,80 +128,171 @@ export function LaneProvider({ handle, scenes, children }: { handle: string; sce
   }, [refreshLive, router, scenes, handle]);
 
   const walk = useCallback(
-    (href: string, from?: HTMLElement | null, dir: "in" | "left" | "right" = "in") => {
+    (href: string, from?: HTMLElement | null, dir: Walk = "in") => {
+      const html = document.documentElement;
       if (walking.current) {
         // a second tap during the walk jumps to the end state
-        router.push(walking.current.href, { scroll: false });
+        const cur = walking.current;
+        walking.current = null;
+        cur.skip?.();
+        router.push(cur.href, { scroll: false });
         return;
       }
-      const root = document.getElementById("scene-root");
+      const target = sceneOfHref(href);
+      // the brass marker on the street plate starts sliding the moment the walk starts
+      window.dispatchEvent(new CustomEvent("galli-walk", { detail: target }));
       try {
         sessionStorage.setItem("galli-from", location.pathname.split("/")[3] ?? "gate");
         sessionStorage.setItem("galli-walk", dir);
       } catch {}
+      const root = document.getElementById("scene-root");
       if (!root) {
         router.push(href);
         return;
       }
       walking.current = { href };
-      const go = () => {
+      const release = () => window.setTimeout(() => (walking.current = null), 60);
+      const go = (enter: string) => {
+        html.dataset.walk = enter;
         router.push(href, { scroll: false });
         window.scrollTo({ top: 0 });
-        window.setTimeout(() => (walking.current = null), 400);
+        release();
       };
+      const doc = document as DocVT;
+      const vtOk = typeof doc.startViewTransition === "function";
+
+      // Calm: a 200 ms crossfade. Saada (low power): the same plus a 24 px slide. Focus and URL behave the same.
       if (calmNow() || saadaNow()) {
-        const slide = saadaNow() && !calmNow() ? [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateX(-24px)" }] : [{ opacity: 1 }, { opacity: 0 }];
-        root.animate(slide, { duration: 200, easing: "ease-out", fill: "forwards" }).finished.then(go, go);
+        const saada = saadaNow() && !calmNow();
+        const out = saada ? [{ opacity: 1, transform: "none" }, { opacity: 0, transform: `translateX(${dir === "right" ? 24 : -24}px)` }] : [{ opacity: 1 }, { opacity: 0 }];
+        const enter = saada ? (dir === "right" ? "saada-r" : "saada") : "calm";
+        root.animate(out, { duration: 200, easing: "ease-out", fill: "forwards" }).finished.then(() => go(enter), () => go(enter));
         return;
       }
+
+      // Walking sideways: the street pans. Both scenes move together where the browser has view transitions.
       if (dir === "left" || dir === "right") {
-        const x = dir === "left" ? "-100%" : "100%";
-        root.animate([{ transform: "none" }, { transform: `translateX(${x})` }], { duration: 330, easing: SPRING_UI, fill: "forwards" });
-        root.querySelectorAll<HTMLElement>(".plane").forEach((p, i) => p.animate([{ translate: "0 0" }, { translate: `${dir === "left" ? -12 : 12}px 0` }], { duration: 300, delay: (i % 5) * 30, fill: "forwards" }));
-        window.setTimeout(go, 300);
+        if (vtOk) {
+          html.dataset.vt = dir;
+          const vt = doc.startViewTransition!(async () => {
+            html.dataset.walk = `vt-${dir}`;
+            router.push(href, { scroll: false });
+            await waitForScene(target);
+            window.scrollTo({ top: 0 });
+          });
+          walking.current = { href, skip: () => vt.skipTransition() };
+          vt.finished.finally(() => {
+            delete html.dataset.vt;
+            walking.current = null;
+          });
+          return;
+        }
+        root.animate([{ transform: "none" }, { transform: `translateX(${dir === "left" ? "-100%" : "100%"})` }], { duration: 260, easing: SPRING_UI, fill: "forwards" });
+        root.querySelectorAll<HTMLElement>(".plane").forEach((p, i) => p.animate([{ translate: "0 0" }, { translate: `${dir === "left" ? -12 : 12}px 0` }], { duration: 240, delay: (i % 5) * 30, fill: "forwards" }));
+        window.setTimeout(() => go(dir), 230);
         return;
       }
-      // Galli Walk: press the door, dolly the camera into it while the two leaves swing open
-      const r = (from ?? root).getBoundingClientRect();
-      const rr = root.getBoundingClientRect();
-      const ox = ((r.left + r.width / 2 - rr.left) / rr.width) * 100;
-      const oy = ((r.top + r.height / 2 - rr.top) / rr.height) * 100;
-      root.style.transformOrigin = `${ox}% ${oy}%`;
+
+      // Galli Walk: press the door, the two leaves swing open, the camera dollies through it.
+      const doorEl = from?.querySelector<HTMLElement>("[data-door]") ?? null;
+      const r = (doorEl ?? from ?? root).getBoundingClientRect();
+      const cx = r.left + r.width / 2;
+      const cy = r.top + r.height / 2;
       from?.animate([{ transform: "scale(1)" }, { transform: "scale(.97)" }], { duration: 120, fill: "forwards" });
-      const doors = document.createElement("div");
-      doors.setAttribute("aria-hidden", "true");
-      Object.assign(doors.style, { position: "fixed", left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px", perspective: "1600px", zIndex: "60", pointerEvents: "none" });
-      const leaf = (side: "l" | "r") => {
-        const d = document.createElement("div");
-        Object.assign(d.style, {
-          position: "absolute",
-          top: "0",
-          bottom: "0",
-          width: "50%",
-          [side === "l" ? "left" : "right"]: "0",
-          transformOrigin: side === "l" ? "left center" : "right center",
-          background: "var(--lane-b)",
-          border: "2px solid #1e1b18",
-          backgroundImage: "repeating-linear-gradient(90deg, transparent 0 9px, rgba(0,0,0,.12) 9px 10px)",
-        });
-        doors.appendChild(d);
-        return d;
-      };
-      const L = leaf("l");
-      const R = leaf("r");
-      document.body.appendChild(doors);
-      const ease = "cubic-bezier(.65,0,.35,1)";
-      L.animate([{ transform: "rotateY(0)" }, { transform: "rotateY(-104deg)" }], { duration: 600, delay: 120, easing: ease, fill: "forwards" });
-      R.animate([{ transform: "rotateY(0)" }, { transform: "rotateY(104deg)" }], { duration: 600, delay: 120, easing: ease, fill: "forwards" });
-      root.querySelectorAll<HTMLElement>(".plane-4").forEach((p) => p.animate([{ translate: "0 0" }, { translate: "0 -30px" }], { duration: 600, delay: 120, easing: ease, fill: "forwards" }));
-      root.animate([{ transform: "scale(1)", opacity: 1 }, { transform: "scale(1.9)", opacity: 0.15 }], { duration: 600, delay: 120, easing: ease, fill: "forwards" });
+      const leaves = doorLeaves(r);
+      leaves.L.animate([{ transform: "rotateY(0)" }, { transform: "rotateY(-104deg)" }], { duration: vtOk ? 420 : 600, delay: 100, easing: EASE_TORAN, fill: "forwards" });
+      leaves.R.animate([{ transform: "rotateY(0)" }, { transform: "rotateY(104deg)" }], { duration: vtOk ? 420 : 600, delay: 100, easing: EASE_TORAN, fill: "forwards" });
+
+      if (vtOk) {
+        // the door itself grows into the next building's facade (a shared element), while the street
+        // behind it dollies toward the door and fades; the next scene's planes land inside the new view
+        const shared = !!doorEl && target !== "map" && !/\/window\/[^/]+/.test(href);
+        window.setTimeout(() => {
+          if (walking.current?.href !== href) {
+            // a second tap already jumped to the end state
+            leaves.box.remove();
+            return;
+          }
+          html.style.setProperty("--walk-ox", `${cx}px`);
+          html.style.setProperty("--walk-oy", `${cy}px`);
+          html.dataset.vt = "in";
+          if (shared && doorEl) doorEl.style.viewTransitionName = "galli-door";
+          let fac: HTMLElement | null = null;
+          const vt = doc.startViewTransition!(async () => {
+            leaves.box.remove();
+            if (doorEl) doorEl.style.viewTransitionName = "";
+            html.dataset.walk = "vt-in";
+            router.push(href, { scroll: false });
+            await waitForScene(target);
+            window.scrollTo({ top: 0 });
+            fac = document.querySelector<HTMLElement>("#scene-root [data-facade]");
+            if (shared && fac) fac.style.viewTransitionName = "galli-door";
+          });
+          walking.current = { href, skip: () => vt.skipTransition() };
+          vt.finished.finally(() => {
+            if (fac) fac.style.viewTransitionName = "";
+            leaves.box.remove();
+            delete html.dataset.vt;
+            walking.current = null;
+          });
+        }, 360);
+        return;
+      }
+
+      const rr = root.getBoundingClientRect();
+      root.style.transformOrigin = `${((cx - rr.left) / rr.width) * 100}% ${((cy - rr.top) / rr.height) * 100}%`;
+      root.querySelectorAll<HTMLElement>(".plane-4").forEach((p) => p.animate([{ translate: "0 0" }, { translate: "0 -30px" }], { duration: 600, delay: 120, easing: EASE_TORAN, fill: "forwards" }));
+      root.animate([{ transform: "scale(1)", opacity: 1 }, { transform: "scale(1.9)", opacity: 0.15 }], { duration: 600, delay: 120, easing: EASE_TORAN, fill: "forwards" });
       window.setTimeout(() => {
-        go();
-        doors.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 250, fill: "forwards" }).finished.then(() => doors.remove());
+        go("in");
+        leaves.box.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 250, fill: "forwards" }).finished.then(() => leaves.box.remove(), () => leaves.box.remove());
       }, 560);
     },
     [router],
   );
+
+  // Walking out (Back): the building you leave shrinks into its door, the leaves close over it, and the
+  // previous scene's planes settle. Next swaps the page at once, so a still copy of the old scene does the shrinking.
+  useEffect(() => {
+    const onPop = () => {
+      const html = document.documentElement;
+      const root = document.getElementById("scene-root");
+      if (!root || !location.pathname.startsWith(`/w/${handle}`)) return;
+      const target = sceneOfHref(location.pathname);
+      window.dispatchEvent(new CustomEvent("galli-walk", { detail: target }));
+      if (calmNow() || saadaNow()) {
+        html.dataset.walk = calmNow() ? "calm" : "saada-r";
+        return;
+      }
+      html.dataset.walk = "out";
+      window.setTimeout(() => {
+        if (html.dataset.walk === "out") delete html.dataset.walk;
+      }, 1500);
+      const r = root.getBoundingClientRect();
+      const ghost = root.cloneNode(true) as HTMLElement;
+      ghost.removeAttribute("id");
+      ghost.setAttribute("aria-hidden", "true");
+      ghost.setAttribute("inert", "");
+      ghost.classList.remove("scene-enter", "land");
+      const ox = innerWidth / 2 - r.left;
+      const oy = innerHeight * 0.45 - r.top;
+      Object.assign(ghost.style, { position: "fixed", left: r.left + "px", top: r.top + "px", width: r.width + "px", margin: "0", zIndex: "55", pointerEvents: "none", background: "var(--chalk)", transformOrigin: `${ox}px ${oy}px` });
+      document.body.appendChild(ghost);
+      const kill = () => ghost.remove();
+      ghost.animate([{ transform: "scale(1)", opacity: 1 }, { transform: "scale(.26)", opacity: 1, offset: 0.7 }, { transform: "scale(.2)", opacity: 0 }], { duration: 600, easing: EASE_TORAN, fill: "forwards" }).finished.then(kill, kill);
+      window.setTimeout(kill, 1000);
+      // the leaves close over the shrinking building, then fade
+      const w = Math.min(innerWidth * 0.36, 220);
+      const h = w * 1.4;
+      const lv = doorLeaves({ left: innerWidth / 2 - w / 2, top: innerHeight * 0.45 - h / 2, width: w, height: h }, 56);
+      lv.L.animate([{ transform: "rotateY(-104deg)" }, { transform: "rotateY(0)" }], { duration: 420, delay: 140, easing: EASE_TORAN, fill: "both" });
+      lv.R.animate([{ transform: "rotateY(104deg)" }, { transform: "rotateY(0)" }], { duration: 420, delay: 140, easing: EASE_TORAN, fill: "both" });
+      lv.box.animate([{ opacity: 1, transform: "scale(1)" }, { opacity: 0, transform: "scale(.9)" }], { duration: 160, delay: 560, fill: "forwards" }).finished.then(() => lv.box.remove(), () => lv.box.remove());
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [handle]);
+
 
   return <LaneCtx.Provider value={{ handle, scenes, live, refreshLive, walk }}>{children}</LaneCtx.Provider>;
 }
@@ -170,6 +322,17 @@ export function WalkLink({ href, children, className, dir, style, label, onWalk 
 export function SceneRoot({ scene, children, className }: { scene: string; children: ReactNode; className?: string }) {
   const { handle, scenes, walk } = useLane();
   const ref = useRef<HTMLDivElement>(null);
+  // Before the first paint: take the walk direction off <html> so this scene enters the right way (panning in
+  // from the side, settling after Back, crossfading under Calm), then tell a waiting walk that it has arrived.
+  useIsoLayoutEffect(() => {
+    const html = document.documentElement;
+    const how = html.dataset.walk;
+    if (ref.current && how) {
+      ref.current.dataset.enter = how;
+      delete html.dataset.walk;
+    }
+    window.dispatchEvent(new CustomEvent("galli-scene", { detail: scene }));
+  }, [scene]);
   useEffect(() => {
     let from: string | undefined;
     let walked = false;
@@ -211,6 +374,7 @@ export function SceneRoot({ scene, children, className }: { scene: string; child
       if (Date.now() - t0 > 800) return;
       const target = e.target as HTMLElement;
       if (target.closest("[data-noswipe]")) return;
+      if (target.closest("input, textarea, select, [contenteditable], [role=dialog]")) return;
       if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) {
         const next = dx < 0 ? scenes[idx + 1] : scenes[idx - 1];
         if (next) walk(hrefOf(next), null, dx < 0 ? "left" : "right");

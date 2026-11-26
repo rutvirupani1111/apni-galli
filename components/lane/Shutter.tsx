@@ -2,10 +2,11 @@
 // The shutter that tells the truth. Toranika's door mechanics, kept exactly: overflow is locked only while it
 // is down, the button takes focus without scrolling, and a click, Enter/Space/ArrowDown/PageDown/End, a wheel
 // (deltaY > 4) or an upward swipe (> 24 px) lifts it. Listeners are passive and go away on open.
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { calmNow, saadaNow, useLane } from "./client";
 
 const EASE = "cubic-bezier(.65,0,.35,1)";
+const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 export function Shutter({ sign, toran, initialLine, initialOpen, asof, chit, name }: { sign: ReactNode; toran: ReactNode; initialLine: string; initialOpen: boolean; asof: string; chit: ReactNode; name: string }) {
   const { handle, live } = useLane();
@@ -21,8 +22,9 @@ export function Shutter({ sign, toran, initialLine, initialOpen, asof, chit, nam
   const line = live?.status.line ?? initialLine;
   const isOpen = live ? live.status.open : initialOpen;
 
-  // in-lane navigation back to the Gate does not replay; a new visit does
-  useEffect(() => {
+  // in-lane navigation back to the Gate does not replay; a new visit does. A layout effect, so a walk's
+  // view transition never captures a shutter that is about to vanish.
+  useIsoLayoutEffect(() => {
     try {
       if (sessionStorage.getItem(`galli-seen-${handle}`) === "1" && sessionStorage.getItem("galli-from")) {
         openedRef.current = true;
@@ -152,7 +154,12 @@ export function Shutter({ sign, toran, initialLine, initialOpen, asof, chit, nam
             <p className="mono rounded px-2 py-0.5 uppercase text-[#1e1b18]" style={{ background: "color-mix(in srgb, var(--chalk) 70%, transparent)" }} data-asof={asof}>
               {isOpen ? "Shutter neeche hai, dukaan khuli hai" : "Shutter neeche hai"}
             </p>
-            <p className="sign mt-3 max-w-[18ch] text-[clamp(2rem,8.5vw,4.4rem)] leading-[1.02] text-[#1e1b18] [text-shadow:0_2px_0_rgba(255,244,224,.6)]" aria-live="polite">
+            <p
+              key={line}
+              className="sign mt-3 max-w-[18ch] text-[clamp(2rem,8.5vw,4.4rem)] leading-[1.02] text-[#1e1b18] [text-shadow:0_2px_0_rgba(255,244,224,.6)]"
+              aria-live="polite"
+              style={{ animation: line !== initialLine ? "fade-in 150ms ease-out both" : undefined }}
+            >
               {line}
             </p>
 
@@ -164,7 +171,7 @@ export function Shutter({ sign, toran, initialLine, initialOpen, asof, chit, nam
                   <span className="mono mt-2 rounded bg-[#1e1b18] px-2 py-1 text-[var(--haldi)] transition-transform group-active:scale-95">Chit daalo</span>
                 </button>
               ) : (
-                <div className="max-h-[52vh] overflow-y-auto text-left" style={{ animation: "plane-land 330ms var(--spring-ui) both" }} data-noswipe>
+                <div className="slot-grow max-h-[52vh] overflow-y-auto text-left" data-noswipe>
                   {chit}
                   <button type="button" className="btn mt-3" onClick={() => setSlotOpen(false)}>
                     Band karo
@@ -185,8 +192,23 @@ export function Shutter({ sign, toran, initialLine, initialOpen, asof, chit, nam
               </div>
             )}
           </div>
-          {/* bottom rail with padlock hasp */}
-          <div className="absolute inset-x-0 bottom-0 h-4 border-t-2 border-[#1e1b18]" style={{ background: "color-mix(in srgb, var(--tin) 45%, #1e1b18)" }} />
+          {/* bottom rail with padlock hasp: the lock hangs on it only while the shop is shut */}
+          <div className="absolute inset-x-0 bottom-0 h-4 border-t-2 border-[#1e1b18]" style={{ background: "color-mix(in srgb, var(--tin) 45%, #1e1b18)" }}>
+            <svg viewBox="0 0 44 34" className="absolute bottom-1 left-1/2 h-[34px] w-11 -translate-x-1/2" aria-hidden="true">
+              <rect x="6" y="4" width="32" height="12" rx="2" fill="color-mix(in srgb, var(--tin) 70%, #1e1b18)" stroke="#1e1b18" strokeWidth="1.5" />
+              <circle cx="11" cy="10" r="1.6" fill="#1e1b18" />
+              <circle cx="33" cy="10" r="1.6" fill="#1e1b18" />
+              <path d="M17 16 v-5 a5 5 0 0 1 10 0 v5" fill="none" stroke="#1e1b18" strokeWidth="2.6" />
+              {!isOpen && (
+                <g className="padlock">
+                  <path d="M17.5 21 v-4 a4.5 4.5 0 0 1 9 0 v4" fill="none" stroke="#77736b" strokeWidth="2.4" />
+                  <rect x="14" y="20" width="16" height="13" rx="2" fill="#c9962e" stroke="#7a5414" strokeWidth="1.5" />
+                  <circle cx="22" cy="25.5" r="1.7" fill="#1e1b18" />
+                  <path d="M22 26.5 v3" stroke="#1e1b18" strokeWidth="1.4" strokeLinecap="round" />
+                </g>
+              )}
+            </svg>
+          </div>
         </div>
       </div>
       <div ref={signRef} className="absolute inset-x-0 top-[12vh] mx-auto w-[min(92vw,560px)]" aria-hidden="true">

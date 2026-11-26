@@ -115,7 +115,7 @@ export default async function Gate({ params }: { params: Promise<{ handle: strin
           {doc.scenes.map((s, i) => (
             <li key={s} className="w-40 shrink-0 snap-start sm:w-48" style={{ marginTop: (i % 3) * 14 }}>
               <WalkLink href={`/w/${handle}/${s}`} className="group block rounded-md border-2 border-[var(--soot)] bg-[var(--paper)] p-2 transition-transform hover:-translate-y-1" label={`${SCENE_META[s].name}: ${SCENE_META[s].verb}`}>
-                <div className="aspect-[3/4] overflow-hidden rounded-sm">
+                <div className="aspect-[3/4] overflow-hidden rounded-sm" data-door>
                   <Door scene={s} label={SCENE_META[s].hi} />
                 </div>
                 <p className="mt-2 font-semibold leading-tight">{SCENE_META[s].name}</p>

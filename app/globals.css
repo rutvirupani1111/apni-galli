@@ -652,3 +652,117 @@ kbd, .kbd {
 .hook-ring { transform-box: fill-box; transform-origin: center; transition: transform 200ms var(--spring-ui), stroke 150ms; }
 .hook:not(.is-taken):hover .hook-ring { transform: scale(1.18); stroke: #fff4e0; }
 .hook.is-taken { cursor: not-allowed; }
+
+/* ---------- Galli Walk: how the next scene enters (set by the walk, read once by the scene root) ---------- */
+.scene-root[data-enter="left"] { animation: pan-in-from-right 380ms var(--spring-ui) both; }
+.scene-root[data-enter="right"] { animation: pan-in-from-left 380ms var(--spring-ui) both; }
+@keyframes pan-in-from-right { from { transform: translateX(100%); } to { transform: none; } }
+@keyframes pan-in-from-left { from { transform: translateX(-100%); } to { transform: none; } }
+/* the 3D planes lag the root by 0, 30, 60 and 90 ms so the depth reads while the street pans */
+.scene-root[data-enter="left"] .plane, .scene-root[data-enter="vt-left"] .plane { --lag: 22px; }
+.scene-root[data-enter="right"] .plane, .scene-root[data-enter="vt-right"] .plane { --lag: -22px; }
+.scene-root[data-enter="left"] .plane, .scene-root[data-enter="right"] .plane,
+.scene-root[data-enter="vt-left"] .plane, .scene-root[data-enter="vt-right"] .plane { animation: plane-lag 380ms var(--spring-ui) both; animation-delay: 0ms; }
+.scene-root[data-enter$="left"] .plane-1, .scene-root[data-enter$="right"] .plane-1 { animation-delay: 30ms; }
+.scene-root[data-enter$="left"] .plane-2, .scene-root[data-enter$="right"] .plane-2 { animation-delay: 60ms; }
+.scene-root[data-enter$="left"] .plane-3, .scene-root[data-enter$="right"] .plane-3,
+.scene-root[data-enter$="left"] .plane-4, .scene-root[data-enter$="right"] .plane-4 { animation-delay: 90ms; }
+@keyframes plane-lag { from { translate: var(--lag, 0) 0; } to { translate: 0 0; } }
+/* walking out (Back): the previous scene settles back into place while the building you left shrinks into its door */
+.scene-root[data-enter="out"] { animation: walk-out-settle 600ms var(--ease-toran) both; }
+@keyframes walk-out-settle { from { opacity: 0; transform: scale(1.14); } 40% { opacity: 1; } to { opacity: 1; transform: none; } }
+.scene-root[data-enter="out"] .plane { animation: plane-settle 520ms var(--spring-soft) both; }
+.scene-root[data-enter="out"] .plane-4 { animation-delay: 160ms; }
+@keyframes plane-settle { from { translate: 0 -14px; } to { translate: 0 0; } }
+/* view transitions run the whole set piece in pseudo-elements: the root itself does not animate again */
+.scene-root[data-enter^="vt"] { animation: none; }
+.scene-root[data-enter="calm"] { animation: fade-in 200ms ease-out both; }
+.scene-root[data-enter="calm"] .plane { animation: none; }
+.scene-root[data-enter="saada"] { animation: saada-in 200ms ease-out both; }
+.scene-root[data-enter="saada-r"] { animation: saada-in-r 200ms ease-out both; }
+.scene-root[data-enter^="saada"] .plane { animation: none; }
+@keyframes saada-in { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
+@keyframes saada-in-r { from { opacity: 0; transform: translateX(-24px); } to { opacity: 1; transform: none; } }
+
+/* while a walk's view transition runs, the header and the street plate stay put above the moving street */
+:root[data-vt] .lane-header { view-transition-name: lane-header; }
+:root[data-vt] .street-plate { view-transition-name: street-plate; }
+:root[data-vt="in"]::view-transition-old(root) {
+  animation: vt-dolly 480ms var(--ease-toran) both;
+  transform-origin: var(--walk-ox, 50%) var(--walk-oy, 50%);
+}
+:root[data-vt="in"]::view-transition-new(root) { animation: vt-land 440ms var(--spring-soft) 120ms both; }
+@keyframes vt-dolly { 60% { opacity: 0.35; } to { transform: scale(1.9); opacity: 0; } }
+@keyframes vt-land { from { opacity: 0; transform: scale(1.06); } to { opacity: 1; transform: none; } }
+:root[data-vt]::view-transition-group(galli-door) { animation-duration: 480ms; animation-timing-function: var(--ease-toran); }
+:root[data-vt]::view-transition-old(galli-door),
+:root[data-vt]::view-transition-new(galli-door) { height: 100%; object-fit: cover; animation-duration: 480ms; }
+:root[data-vt="left"]::view-transition-old(root) { animation: vt-out-left 380ms var(--spring-ui) both; }
+:root[data-vt="left"]::view-transition-new(root) { animation: vt-in-right 380ms var(--spring-ui) both; }
+:root[data-vt="right"]::view-transition-old(root) { animation: vt-out-right 380ms var(--spring-ui) both; }
+:root[data-vt="right"]::view-transition-new(root) { animation: vt-in-left 380ms var(--spring-ui) both; }
+@keyframes vt-out-left { to { transform: translateX(-100%); } }
+@keyframes vt-out-right { to { transform: translateX(100%); } }
+@keyframes vt-in-right { from { transform: translateX(100%); } }
+@keyframes vt-in-left { from { transform: translateX(-100%); } }
+
+.plate-marker { transition: transform 380ms var(--spring-ui); will-change: transform; }
+
+@media (prefers-reduced-motion: reduce) {
+  .scene-root[data-enter] { animation: fade-in 200ms ease-out both !important; }
+  .scene-root[data-enter] .plane { animation: none !important; }
+  .plate-marker { transition: opacity 200ms; }
+}
+:root[data-calm="1"] .scene-root[data-enter] { animation: fade-in 200ms ease-out both !important; }
+:root[data-calm="1"] .scene-root[data-enter] .plane { animation: none !important; }
+:root[data-calm="1"] .plate-marker { transition: none; }
+
+/* ---------- Galla: Hisaab numbers are doors; the coin drops into the galla box ---------- */
+.hisaab-tile { min-height: 44px; cursor: pointer; transition: transform 150ms var(--spring-ui), box-shadow 150ms; }
+.hisaab-tile:hover { transform: translate(-1px, -2px); }
+.hisaab-tile:active { transform: scale(0.97); }
+.hisaab-tile:focus-visible { outline: 3px solid var(--lane-a); outline-offset: 2px; }
+/* the coin hits the slot, bounces once, then drops in behind the box front */
+@keyframes coin-drop {
+  0% { transform: translateY(-38px); opacity: 0; }
+  10% { opacity: 1; }
+  48% { transform: translateY(10px); }
+  64% { transform: translateY(0); }
+  82% { transform: translateY(14px); opacity: 1; }
+  100% { transform: translateY(20px); opacity: 0; }
+}
+@keyframes box-bump { 0%, 46% { transform: none; } 54% { transform: translateY(3px); } 66% { transform: translateY(-1px); } 82% { transform: translateY(1.5px); } 100% { transform: none; } }
+
+/* ---------- Chai Counter: the jar token pops back, the jar becomes the stub ---------- */
+.token-pop { animation: token-pop 380ms var(--spring-stamp) both; }
+@keyframes token-pop { from { transform: scale(0.4); opacity: 0; } to { transform: none; opacity: 1; } }
+::view-transition-group(jar-stub) { animation-duration: 450ms; animation-timing-function: var(--spring-soft); }
+::view-transition-old(jar-stub), ::view-transition-new(jar-stub) { height: 100%; object-fit: cover; }
+
+/* ---------- Enquiry chit: folded into a boat, it sails into the postbox ---------- */
+.boat-sail { animation: boat-sail 300ms 900ms cubic-bezier(0.65, 0, 0.35, 1) forwards; }
+@keyframes boat-sail { to { transform: translate(172px, -14px) scale(0.35); opacity: 0; } }
+.postbox-gulp { transform-box: fill-box; transform-origin: 50% 100%; animation: postbox-gulp 300ms 1120ms var(--spring-ui) both; }
+@keyframes postbox-gulp { 0% { transform: none; } 35% { transform: translateY(2px) scaleY(0.97); } 70% { transform: translateY(-1px); } 100% { transform: none; } }
+
+/* ---------- Shutter: the letterbox slot opens down into the chit ---------- */
+.slot-grow { transform-origin: 50% 0; animation: slot-grow 330ms var(--spring-ui) both; }
+@keyframes slot-grow { from { transform: scale(0.6, 0.04); opacity: 0.3; } to { transform: none; opacity: 1; } }
+
+/* ---------- Editor: on reroll the planes fold flat like paper toys, then stand up 40 ms apart ---------- */
+.flatpack .plane { animation: flatpack 350ms var(--spring-ui) both; }
+.flatpack .plane-1 { animation-delay: 40ms; }
+.flatpack .plane-2 { animation-delay: 80ms; }
+.flatpack .plane-3 { animation-delay: 120ms; }
+.flatpack .plane-4 { animation-delay: 160ms; }
+@keyframes flatpack {
+  0% { translate: 0 0; rotate: none; scale: none; }
+  43% { translate: 0 40%; rotate: x 80deg; scale: 1 0.2; }
+  100% { translate: 0 0; rotate: none; scale: none; }
+}
+
+/* Calm and reduced motion: every one of these set pieces is a plain 200 ms fade */
+@media (prefers-reduced-motion: reduce) {
+  .flatpack .plane, .postbox-gulp, .slot-grow, .token-pop { animation-name: fade-in !important; animation-delay: 0ms !important; }
+}
+:root[data-calm="1"] .flatpack .plane, :root[data-calm="1"] .postbox-gulp, :root[data-calm="1"] .slot-grow, :root[data-calm="1"] .token-pop { animation-name: fade-in !important; animation-delay: 0ms !important; }

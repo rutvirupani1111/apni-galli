@@ -3,8 +3,45 @@
 // (Left/Right move between free hooks, Up/Down change the day, Enter places). The database's exclusion
 // constraint is the final guard: two phones on the same second cannot both win.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { addDays, localDate, weekdayOf, WEEKDAYS_SHORT } from "@/lib/time";
-import { SPRING_UI, beacon, calmNow } from "./client";
+import { SPRING_SOFT, SPRING_UI, beacon, calmNow } from "./client";
+
+type DocVT = Document & { startViewTransition?: (cb: () => void) => { finished: Promise<void> } };
+
+/** Where the brass token sits on a hook: the ring of the hook drawing, in screen pixels. */
+function hookPoint(hook: Element | null | undefined) {
+  const svg = hook?.querySelector("svg");
+  if (!svg) return null;
+  const r = svg.getBoundingClientRect();
+  return { x: r.left + r.width * 0.7, y: r.top + r.height * 0.65 };
+}
+const centre = (r: DOMRect) => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
+
+/** A loose brass token drawn over the page, for the flights between jar and hook. */
+function looseToken(at: { x: number; y: number }, size = 22) {
+  const d = document.createElement("div");
+  d.setAttribute("aria-hidden", "true");
+  Object.assign(d.style, { position: "fixed", left: at.x - size / 2 + "px", top: at.y - size / 2 + "px", width: size + "px", height: size + "px", borderRadius: "50%", background: "#c9962e", border: "2px solid #7a5414", boxShadow: "inset 0 0 0 3px #f3d27a", zIndex: "60", pointerEvents: "none" });
+  document.body.appendChild(d);
+  return d;
+}
+
+/** The token cracks in two on the hook it lost, and the halves fall away. */
+function crackAt(at: { x: number; y: number }) {
+  [-1, 1].forEach((side) => {
+    const h = looseToken(at);
+    h.style.clipPath = side < 0 ? "polygon(0 0, 58% 0, 44% 38%, 56% 62%, 40% 100%, 0 100%)" : "polygon(58% 0, 100% 0, 100% 100%, 40% 100%, 56% 62%, 44% 38%)";
+    h.animate(
+      [
+        { transform: "none", opacity: 1 },
+        { transform: `translate(${side * 4}px, 0) rotate(${side * 8}deg)`, opacity: 1, offset: 0.25 },
+        { transform: `translate(${side * 14}px, 26px) rotate(${side * 34}deg)`, opacity: 0 },
+      ],
+      { duration: 450, easing: "cubic-bezier(.5,0,.9,.5)", fill: "forwards" },
+    ).finished.then(() => h.remove(), () => h.remove());
+  });
+}
 
 type Svc = { id: string; name: string; minutes: number; capacity: number; price: string | null; auto: boolean };
 type SlotT = { start: string; end: string; seatsLeft: number };
@@ -31,8 +68,13 @@ export function Counter({ handle, services, tz, laneName, replaces }: { handle: 
   const [formErr, setFormErr] = useState("");
   const [booked, setBooked] = useState<Booked | null>(null);
   const [drag, setDrag] = useState<{ x: number; y: number } | null>(null);
+  const [dropping, setDropping] = useState(false);
+  const [pop, setPop] = useState(0);
   const railRef = useRef<HTMLDivElement>(null);
   const jarRef = useRef<HTMLDivElement>(null);
+  const tokenRef = useRef<HTMLDivElement>(null);
+  const stubRef = useRef<HTMLDivElement>(null);
+  const viaVt = useRef(false);
   const visitorTz = typeof Intl !== "undefined" ? Intl.DateTimeFormat().resolvedOptions().timeZone : tz;
 
   const load = useCallback(async () => {
@@ -71,22 +113,41 @@ export function Counter({ handle, services, tz, laneName, replaces }: { handle: 
     setMsg(`${fmtT(slot.start, tz)} pe koi aur hai${next ? `, ${fmtT(next.start, tz)} khali hai` : ", aaj aur khali nahi"}`);
   };
 
-  const place = async (slot: SlotT, fromEl?: HTMLElement | null) => {
+  /** The token goes back into the jar with a small pop, after a refused drop or a lost race. */
+  const backToJar = () => setPop((n) => n + 1);
+  /** Take the token off its hook: the hold is released on the server too, so the slot frees at once. */
+  const releaseHold = () => {
+    if (!hold) return;
+    fetch(`/api/w/${handle}/hold`, { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ holdToken: hold.holdToken }) }).finally(load);
+    setHold(null);
+    backToJar();
+  };
+
+  const place = async (slot: SlotT, from?: DOMRect | null) => {
     if (busy || hold) return;
     if (slot.seatsLeft <= 0) return refuse(slot);
     setBusy(true);
     setMsg("");
-    // the token flies from the jar to the hook
+    // the token flies to the hook: from where the drag let go of it, or out of the jar on a tap
     const hook = railRef.current?.querySelector<HTMLElement>(`[data-slot="${slot.start}"]`);
-    const src = (fromEl && fromEl !== hook ? fromEl : jarRef.current)?.getBoundingClientRect();
-    const dst = hook?.getBoundingClientRect();
-    if (src && dst && hook && !calmNow()) {
-      const fly = document.createElement("div");
-      Object.assign(fly.style, { position: "fixed", left: dst.left + dst.width / 2 - 11 + "px", top: dst.top + 36 + "px", width: "22px", height: "22px", borderRadius: "50%", background: "#c9962e", border: "2px solid #7a5414", zIndex: "50", pointerEvents: "none" });
-      document.body.appendChild(fly);
-      fly
-        .animate([{ transform: `translate(${src.left + src.width / 2 - (dst.left + dst.width / 2)}px, ${src.top + 14 - (dst.top + 36)}px)` }, { transform: "translate(0,0)" }], { duration: 330, easing: SPRING_UI })
-        .finished.then(() => fly.remove(), () => fly.remove());
+    const dst = hookPoint(hook);
+    const jar = jarRef.current?.getBoundingClientRect();
+    const src = from ? centre(from) : jar ? centre(jar) : null;
+    let flying: HTMLDivElement | null = null;
+    let flown: Promise<unknown> = Promise.resolve();
+    if (src && dst && !calmNow()) {
+      flying = looseToken(dst);
+      const f = flying;
+      flown = f.animate(
+        [
+          { transform: `translate(${src.x - dst.x}px, ${src.y - dst.y}px) scale(${from ? 1.15 : 1})` },
+          { transform: `translate(${(src.x - dst.x) / 2}px, ${Math.min(src.y, dst.y) - dst.y - 26}px)`, offset: 0.45 },
+          { transform: "none" },
+        ],
+        { duration: 380, easing: SPRING_UI, fill: "forwards" },
+      ).finished.catch(() => {});
+      // it stays on the hook until the server answers; then the real token takes its place, or it cracks
+      window.setTimeout(() => f.remove(), 2500);
     }
     try {
       const r = await fetch(`/api/w/${handle}/hold`, {
@@ -95,21 +156,60 @@ export function Counter({ handle, services, tz, laneName, replaces }: { handle: 
         body: JSON.stringify({ service: svc, start: slot.start, website: "" }),
       });
       const j = await r.json().catch(() => ({}));
+      await flown;
+      flying?.remove();
       if (r.status === 201) {
         setHold({ holdToken: j.holdToken, expiresAt: j.expiresAt, start: j.start, end: j.end });
         beacon(handle, "counter", "hold");
         setMsg(`${fmtT(slot.start, tz)} ka token aapka hai, 10 minute ke liye`);
       } else if (r.status === 409) {
+        // lost the race: the token cracks on that hook, a fresh one waits in the jar, the rail refetches
+        if (dst && !calmNow()) crackAt(dst);
         setCrack(true);
         window.setTimeout(() => setCrack(false), 450);
         setMsg(j.next ? `Kisi aur ne pehle le liya. ${fmtT(j.next, tz)} khali hai.` : "Kisi aur ne pehle le liya.");
+        backToJar();
         load();
-      } else setMsg(j.error ?? "Token nahi lag paya, dobara try karo");
+      } else {
+        setMsg(j.error ?? "Token nahi lag paya, dobara try karo");
+        backToJar();
+      }
     } catch {
+      flying?.remove();
       setMsg("Network nahi hai. Token jar mein hi hai, dobara try karo.");
+      backToJar();
     } finally {
       setBusy(false);
     }
+  };
+
+  /** Booked: the token drops off its hook into the steel jar, and the jar becomes the tear-off stub. */
+  const land = (j: Booked, before?: () => void) => {
+    const doc = document as DocVT;
+    const jar = jarRef.current;
+    if (!calmNow() && doc.startViewTransition && jar) {
+      jar.style.viewTransitionName = "jar-stub";
+      viaVt.current = true;
+      const vt = doc.startViewTransition(() => {
+        // the token sits in the jar for the old picture; it goes with the jar into the stub
+        before?.();
+        jar.style.viewTransitionName = "";
+        flushSync(() => {
+          setBooked(j);
+          setHold(null);
+          setDropping(false);
+        });
+        if (stubRef.current) stubRef.current.style.viewTransitionName = "jar-stub";
+      });
+      vt.finished.finally(() => {
+        if (stubRef.current) stubRef.current.style.viewTransitionName = "";
+      });
+      return;
+    }
+    before?.();
+    setBooked(j);
+    setHold(null);
+    setDropping(false);
   };
 
   const confirm = async (e: React.FormEvent) => {
@@ -127,9 +227,23 @@ export function Counter({ handle, services, tz, laneName, replaces }: { handle: 
       });
       const j = await r.json().catch(() => ({}));
       if (r.status === 201) {
-        setBooked(j);
-        setHold(null);
         beacon(handle, "counter", "booked");
+        const from = hookPoint(railRef.current?.querySelector(`[data-slot="${hold.start}"]`));
+        const jr = jarRef.current?.getBoundingClientRect();
+        if (from && jr && !calmNow()) {
+          setDropping(true);
+          const to = centre(jr);
+          const t = looseToken(to);
+          const done = () => land(j, () => t.remove());
+          t.animate(
+            [
+              { transform: `translate(${from.x - to.x}px, ${from.y - to.y}px)` },
+              { transform: `translate(${(from.x - to.x) * 0.4}px, ${Math.min(from.y, to.y) - to.y - 30}px)`, offset: 0.4 },
+              { transform: "translate(0, 4px) scale(.9)" },
+            ],
+            { duration: 450, easing: SPRING_SOFT, fill: "forwards" },
+          ).finished.then(done, done);
+        } else land(j);
       } else {
         setFormErr(j.error ?? "Booking nahi hui");
         if (r.status === 410) {
@@ -172,10 +286,20 @@ export function Counter({ handle, services, tz, laneName, replaces }: { handle: 
   const onMove = (e: React.PointerEvent) => drag && setDrag({ x: e.clientX, y: e.clientY });
   const onUp = (e: React.PointerEvent) => {
     if (!drag) return;
+    const tok = tokenRef.current;
+    const at = tok?.getBoundingClientRect() ?? null;
+    const jr = jarRef.current?.getBoundingClientRect();
     setDrag(null);
     const el = document.elementsFromPoint(e.clientX, e.clientY).find((n) => (n as HTMLElement).dataset?.slot) as HTMLElement | undefined;
     const s = slots?.find((x) => x.start === el?.dataset.slot);
-    if (s) place(s, null);
+    if (s && s.seatsLeft > 0) return void place(s, at);
+    // a drop on a taken hook, or on nothing: the token springs back to the jar from where it was let go
+    if (tok && at && jr && !calmNow()) {
+      const a = centre(at);
+      const b = centre(jr);
+      tok.animate([{ transform: `translate(${a.x - b.x}px, ${a.y - b.y}px) scale(1.15)` }, { transform: "none" }], { duration: 420, easing: SPRING_UI });
+    }
+    if (s) refuse(s);
   };
 
   if (!services.length) return <p className="text-[var(--muted)]">Abhi koi service nahi hai.</p>;
@@ -185,7 +309,7 @@ export function Counter({ handle, services, tz, laneName, replaces }: { handle: 
     const ics = `data:text/calendar;charset=utf-8,${encodeURIComponent(booked.ics)}`;
     const link = `${location.origin}/c/${booked.publicToken}`;
     return (
-      <div className="relative mx-auto max-w-md" role="status" aria-live="polite" style={{ animation: "plane-land 330ms var(--spring-soft) both" }}>
+      <div ref={stubRef} className="relative mx-auto max-w-md" role="status" aria-live="polite" style={{ animation: viaVt.current ? undefined : "plane-land 330ms var(--spring-soft) both" }}>
         <div className="relative bg-[var(--paper)] p-5 text-[#1e1b18] paper-shadow" style={{ clipPath: "polygon(0 0,100% 0,100% calc(100% - 14px),96% 100%,92% calc(100% - 14px),88% 100%,84% calc(100% - 14px),80% 100%,76% calc(100% - 14px),72% 100%,68% calc(100% - 14px),64% 100%,60% calc(100% - 14px),56% 100%,52% calc(100% - 14px),48% 100%,44% calc(100% - 14px),40% 100%,36% calc(100% - 14px),32% 100%,28% calc(100% - 14px),24% 100%,20% calc(100% - 14px),16% 100%,12% calc(100% - 14px),8% 100%,4% calc(100% - 14px),0 100%)" }}>
           <div className="flex items-start justify-between gap-3">
             <div>
@@ -240,8 +364,8 @@ export function Counter({ handle, services, tz, laneName, replaces }: { handle: 
             role="radio"
             aria-checked={svc === s.id}
             onClick={() => {
+              releaseHold();
               setSvc(s.id);
-              setHold(null);
             }}
             className="tin relative min-h-11 rounded-sm px-3 py-1.5 text-left transition-transform active:scale-[.97]"
             style={{ transform: `rotate(${(i % 2 ? 1 : -1) * 1.2}deg)`, outline: svc === s.id ? "3px solid var(--lane-a)" : undefined, outlineOffset: 2 }}
@@ -268,8 +392,8 @@ export function Counter({ handle, services, tz, laneName, replaces }: { handle: 
               aria-selected={sel}
               type="button"
               onClick={() => {
+                releaseHold();
                 setDay(d);
-                setHold(null);
               }}
               className="flex min-h-14 min-w-12 shrink-0 flex-col items-center justify-center rounded-md border-2 border-[var(--soot)] px-1"
               style={{ background: sel ? "var(--soot)" : "transparent", color: sel ? "var(--chalk)" : "var(--soot)" }}
@@ -288,14 +412,17 @@ export function Counter({ handle, services, tz, laneName, replaces }: { handle: 
           <div ref={jarRef} className="relative grid size-14 shrink-0 place-items-center rounded-b-xl rounded-t-md border-2 border-[#77736b] bg-[#d9d6cf]" aria-label="Steel jar with your brass token">
             {!hold && (
               <div
+                key={pop}
+                ref={tokenRef}
                 role="button"
                 tabIndex={-1}
                 aria-label="Brass token. Drag it to a free hook, or tap a hook."
-                className="size-8 cursor-grab rounded-full border-2 border-[#7a5414] bg-[#c9962e] shadow-[inset_0_0_0_3px_#f3d27a] active:cursor-grabbing"
-                style={{ touchAction: "none", transform: drag ? `translate(${drag.x - (jarRef.current?.getBoundingClientRect().left ?? 0) - 28}px, ${drag.y - (jarRef.current?.getBoundingClientRect().top ?? 0) - 28}px) scale(1.15)` : undefined, position: drag ? "relative" : undefined, zIndex: 20 }}
+                className={`size-8 cursor-grab rounded-full border-2 border-[#7a5414] bg-[#c9962e] shadow-[inset_0_0_0_3px_#f3d27a] active:cursor-grabbing ${pop ? "token-pop" : ""}`}
+                style={{ touchAction: "none", transform: drag ? `translate(${drag.x - (jarRef.current?.getBoundingClientRect().left ?? 0) - 28}px, ${drag.y - (jarRef.current?.getBoundingClientRect().top ?? 0) - 28}px) scale(1.15)` : undefined, position: drag ? "relative" : undefined, zIndex: 20, opacity: busy && !drag ? 0 : 1 }}
                 onPointerDown={onDown}
                 onPointerMove={onMove}
                 onPointerUp={onUp}
+                onPointerCancel={() => setDrag(null)}
               />
             )}
           </div>
@@ -342,14 +469,14 @@ export function Counter({ handle, services, tz, laneName, replaces }: { handle: 
                   aria-label={`${fmtT(s.start, tz)}, ${taken ? "taken" : mine ? "your token" : `${s.seatsLeft} free`}`}
                   data-slot={s.start}
                   data-i={i}
-                  onClick={(e) => (taken ? refuse(s) : place(s, e.currentTarget))}
+                  onClick={() => (taken ? refuse(s) : place(s))}
                   className={`hook relative flex w-[68px] shrink-0 flex-col items-center pt-3 ${taken ? "is-taken" : ""} ${shake === s.start ? "shake" : ""}`}
                   style={{ outline: cursor === i && !hold ? "2px dashed var(--haldi)" : undefined, outlineOffset: -2 }}
                 >
                   <svg viewBox="0 0 40 52" className="h-12 w-9" aria-hidden="true">
                     <path d="M20 0 v12 q0 8 8 8" fill="none" stroke="#1e1b18" strokeWidth="5" strokeLinecap="round" />
                     <path d="M20 0 v12 q0 8 8 8" fill="none" stroke="#d9b45a" strokeWidth="3" strokeLinecap="round" />
-                    {(taken || mine) && (
+                    {(taken || (mine && !dropping)) && (
                       <g style={{ animation: mine && crack ? "shake 120ms 3" : undefined }}>
                         <circle cx="28" cy="34" r="11" fill={taken ? "#8a6a2a" : "#c9962e"} stroke="#7a5414" strokeWidth="1.5" />
                         <circle cx="28" cy="34" r="7" fill="none" stroke="#f3d27a" strokeWidth="1" />
@@ -358,7 +485,13 @@ export function Counter({ handle, services, tz, laneName, replaces }: { handle: 
                     {!taken && !mine && <circle className="hook-ring" cx="28" cy="34" r="11" fill="none" stroke="#f3d27a" strokeWidth="1.5" strokeDasharray="3 3" />}
                   </svg>
                   <span className="mono mt-1 text-[0.72rem] text-[#fff4e0]">{fmtT(s.start, tz)}</span>
-                  {cur.capacity > 1 && !taken && <span className="mono text-[0.62rem] text-[var(--haldi)]">{s.seatsLeft} seats</span>}
+                  {mine && !dropping ? (
+                    <span className="mono text-[0.66rem] text-[var(--haldi)]" aria-label={`Token aapka, ${Math.floor(left / 60)} minute ${left % 60} second baaki`}>
+                      {String(Math.floor(left / 60)).padStart(2, "0")}:{String(left % 60).padStart(2, "0")}
+                    </span>
+                  ) : (
+                    cur.capacity > 1 && !taken && <span className="mono text-[0.62rem] text-[var(--haldi)]">{s.seatsLeft} seats</span>
+                  )}
                   {taken && <span className="mono text-[0.62rem] uppercase tracking-wider text-[#e9c8a0]">bhara</span>}
                 </button>
               );
@@ -395,8 +528,7 @@ export function Counter({ handle, services, tz, laneName, replaces }: { handle: 
               type="button"
               className="btn"
               onClick={() => {
-                fetch(`/api/w/${handle}/hold`, { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ holdToken: hold.holdToken }) }).finally(load);
-                setHold(null);
+                releaseHold();
                 setMsg("Token jar mein wapas");
               }}
             >

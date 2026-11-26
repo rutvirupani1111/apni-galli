@@ -10,6 +10,17 @@ import { triadVars } from "@/lib/palette";
 import { SCENE_META, livePlaceholders, type LaneDoc } from "@/lib/doc";
 
 type Save = "saved" | "saving" | "offline" | "conflict";
+
+/** The chalk undo scrawl: a hand-drawn hook of an arrow, broken like chalk on slate. */
+function Scrawl({ flip }: { flip?: boolean }) {
+  return (
+    <svg viewBox="0 0 30 18" className="h-[18px] w-[30px]" style={flip ? { transform: "scaleX(-1)" } : undefined} aria-hidden="true">
+      <path d="M26 14 C25 7 18 3.5 11 5.5 L7 7.4" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeDasharray="7 1.6 9 1.2 30" />
+      <path d="M10.5 1.8 L5.6 7.6 L12.4 10.4" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" strokeDasharray="5 1.2 20" />
+      <path d="M24 16.5 l2.5 -1" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" opacity=".55" />
+    </svg>
+  );
+}
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
 
 function Editable({ value, onChange, ph, className, label, multiline, as = "span" }: { value: string; onChange: (v: string) => void; ph?: boolean; className?: string; label: string; multiline?: boolean; as?: "span" | "p" | "h1" }) {
@@ -58,6 +69,7 @@ export function Editor({ laneId, handle, initial, version: v0, published }: { la
   const [phone, setPhone] = useState(false);
   const [palette, setPalette] = useState(false);
   const [pq, setPq] = useState("");
+  const [pi, setPi] = useState(0);
   const [sheet, setSheet] = useState<{ summary: string; placeholders: string[]; versions: { id: string; diff_summary: string; published_at: string }[] } | null>(null);
   const [pubMsg, setPubMsg] = useState("");
   const [focusKey, setFocusKey] = useState<DnaKey | null>(null);
@@ -199,6 +211,9 @@ export function Editor({ laneId, handle, initial, version: v0, published }: { la
     [change, reroll, undo, redo, openPublish, laneId, doc.scenes],
   );
 
+  const shown = useMemo(() => commands.filter((c) => c.k.includes(pq.toLowerCase())), [commands, pq]);
+  useEffect(() => setPi(0), [pq, palette]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
@@ -254,7 +269,7 @@ export function Editor({ laneId, handle, initial, version: v0, published }: { la
   const preview = (
     <div className="space-y-8">
       <div className="grid gap-6 md:grid-cols-[minmax(0,320px)_1fr]" style={{ gridTemplateColumns: phone ? "1fr" : undefined }}>
-        <div key={flat} style={{ animation: flat ? "flatpack 350ms var(--spring-ui)" : undefined, transformOrigin: "50% 100%" }}>
+        <div key={flat} className={flat ? "flatpack" : undefined}>
           <Facade scene="gate" ctx={{ dna: d, name: doc.name, hi: doc.nameHi, seed: doc.seed }} />
         </div>
         <div>
@@ -422,7 +437,6 @@ export function Editor({ laneId, handle, initial, version: v0, published }: { la
   return (
     <div style={triadVars(d.palette) as React.CSSProperties}>
       <KitDefs awning={d.awning} />
-      <style>{`@keyframes flatpack{0%{transform:none}43%{transform:rotateX(80deg) scaleY(.2)}100%{transform:none}}`}</style>
       {/* toolbar */}
       <div className="sticky top-[58px] z-30 -mx-4 mb-4 flex flex-wrap items-center gap-2 border-b-2 border-[var(--soot)] bg-[var(--chalk)] px-4 py-2">
         <button type="button" className="btn" onClick={reroll} title="R">
@@ -435,11 +449,13 @@ export function Editor({ laneId, handle, initial, version: v0, published }: { la
           </svg>
           Reroll (R)
         </button>
-        <button type="button" className="btn" onClick={undo} disabled={!past.length} title="Ctrl+Z, U">
-          ↶ Undo
+        <button type="button" className="btn" onClick={undo} disabled={!past.length} title="Ctrl+Z, U" aria-label={`Undo${past.length ? `, ${past.length} baaki` : ""}`}>
+          <Scrawl />
+          Undo
         </button>
-        <button type="button" className="btn" onClick={redo} disabled={!future.length} title="Ctrl+Shift+Z">
-          ↷ Redo
+        <button type="button" className="btn" onClick={redo} disabled={!future.length} title="Ctrl+Shift+Z" aria-label="Redo">
+          <Scrawl flip />
+          Redo
         </button>
         <button type="button" className="btn" aria-pressed={phone} onClick={() => setPhone(!phone)}>
           {phone ? "Phone 360" : "Desktop"}
@@ -524,7 +540,7 @@ export function Editor({ laneId, handle, initial, version: v0, published }: { la
           <h3 className="sign mt-4 text-lg">Filmstrip</h3>
           <div className="no-scrollbar mt-1 flex gap-2 overflow-x-auto pb-1" data-noswipe>
             {rolls.map((s) => (
-              <button key={s} type="button" className="w-[66px] shrink-0 rounded border-2 p-0.5" style={{ ...(triadVars(dna(s, doc.pins).palette) as React.CSSProperties), borderColor: s === doc.seed ? "var(--marigold)" : "var(--line)" }} onClick={() => change((x) => (x.seed = s))} aria-label="Jump to this roll">
+              <button key={s} type="button" className="row-in w-[66px] shrink-0 rounded border-2 p-0.5" style={{ ...(triadVars(dna(s, doc.pins).palette) as React.CSSProperties), borderColor: s === doc.seed ? "var(--marigold)" : "var(--line)" }} onClick={() => change((x) => (x.seed = s))} aria-label="Jump to this roll">
                 <Facade scene="gate" ctx={{ dna: dna(s, doc.pins), name: doc.name, seed: s }} />
               </button>
             ))}
@@ -541,9 +557,17 @@ export function Editor({ laneId, handle, initial, version: v0, published }: { la
               placeholder="add item, publish, preview phone…"
               value={pq}
               onChange={(e) => setPq(e.target.value)}
+              role="combobox"
+              aria-expanded="true"
+              aria-controls="palette-list"
+              aria-activedescendant={shown[pi] ? `cmd-${pi}` : undefined}
               onKeyDown={(e) => {
+                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                  e.preventDefault();
+                  setPi((i) => (shown.length ? (i + (e.key === "ArrowDown" ? 1 : shown.length - 1)) % shown.length : 0));
+                }
                 if (e.key === "Enter") {
-                  const c = commands.find((c) => c.k.includes(pq.toLowerCase()));
+                  const c = shown[pi] ?? shown[0];
                   if (c) {
                     c.run();
                     setPalette(false);
@@ -551,22 +575,24 @@ export function Editor({ laneId, handle, initial, version: v0, published }: { la
                 }
               }}
             />
-            <ul className="mt-2 max-h-72 overflow-y-auto">
-              {commands
-                .filter((c) => c.k.includes(pq.toLowerCase()))
-                .map((c) => (
-                  <li key={c.k}>
-                    <button
-                      className="mono min-h-11 w-full px-2 text-left hover:bg-[#1e1b18]/10"
-                      onClick={() => {
-                        c.run();
-                        setPalette(false);
-                      }}
-                    >
-                      {c.k}
-                    </button>
-                  </li>
-                ))}
+            <ul id="palette-list" role="listbox" className="mt-2 max-h-72 overflow-y-auto">
+              {shown.length === 0 && <li className="mono px-2 py-3 text-sm text-[#4a4038]">Aisa koi kaam nahi. &quot;add&quot;, &quot;publish&quot; ya &quot;preview&quot; likho.</li>}
+              {shown.map((c, i) => (
+                <li key={c.k} id={`cmd-${i}`} role="option" aria-selected={i === pi}>
+                  <button
+                    className="mono flex min-h-11 w-full items-center justify-between px-2 text-left hover:bg-[#1e1b18]/10"
+                    style={i === pi ? { background: "#1e1b18", color: "#fff4e0" } : undefined}
+                    onMouseEnter={() => setPi(i)}
+                    onClick={() => {
+                      c.run();
+                      setPalette(false);
+                    }}
+                  >
+                    {c.k}
+                    {i === pi && <kbd className="!text-[0.65rem]">Enter</kbd>}
+                  </button>
+                </li>
+              ))}
             </ul>
           </div>
         </div>

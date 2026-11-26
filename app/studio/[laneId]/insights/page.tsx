@@ -45,7 +45,27 @@ export default async function Insights({ params, searchParams }: { params: Promi
         </a>
       </div>
       {total === 0 ? (
-        <p className="mt-8 rounded-md border-2 border-dashed border-[var(--line)] p-8 text-center text-[var(--muted)]">Abhi koi nahi aaya. Galli ka link share karo, yahan har makaan ka hisaab dikhega.</p>
+        <div className="mt-6 rounded-md border-2 border-dashed border-[var(--line)] p-4 sm:p-6">
+          {/* the street, still empty: every building at 0, no walks drawn between them yet */}
+          <div className="no-scrollbar overflow-x-auto" data-noswipe>
+            <svg viewBox={`0 0 ${order.length * W} 120`} className="h-28" style={{ minWidth: order.length * 90 }} aria-hidden="true">
+              <path d={`M0 104 H${order.length * W}`} stroke="#1e1b18" strokeWidth="2" strokeDasharray="10 6" />
+              {order.map((s, i) => (
+                <g key={s} transform={`translate(${i * W + 20} 30)`}>
+                  <rect width={W - 40} height="66" rx="4" fill="var(--chalk)" stroke="#1e1b18" strokeWidth="2" strokeDasharray="5 4" />
+                  <text x={(W - 40) / 2} y="30" textAnchor="middle" style={{ fontFamily: "var(--f-mono)", fontSize: 10, fill: "#4a4038" }}>
+                    {SCENE_META[s].name.split(" ")[0]}
+                  </text>
+                  <text x={(W - 40) / 2} y="50" textAnchor="middle" style={{ fontFamily: "var(--f-mono)", fontSize: 15, fill: "#1e1b18" }}>
+                    0
+                  </text>
+                </g>
+              ))}
+            </svg>
+          </div>
+          <p className="sign mt-3 text-2xl">Abhi koi nahi aaya.</p>
+          <p className="mt-1 max-w-prose text-[var(--muted)]">Galli ka link share karo. Jaise hi koi aayega, har makaan ke neeche uske views aur kaam dikhenge, aur makaanon ke beech teer dikhayenge log kahan chale.</p>
+        </div>
       ) : (
         <>
           <h2 className="sign mt-6 text-2xl">Street strip</h2>

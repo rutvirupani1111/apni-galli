@@ -15,13 +15,25 @@ export type FeedItem = {
   updated_at: string;
   data: Record<string, unknown>;
 };
-export type Hisaab = { bookings_today: number; unanswered: number; to_prepare: number; paid_today: number };
+export type Hisaab = { bookings_today: number; unanswered: number; to_prepare: number; paid_today: number; to_confirm: number; needs_you: number };
+
+// Each Hisaab number and the list behind it use the SAME predicate, so tapping a number shows exactly that many rows.
+const PRED = {
+  bk_today: `type = 'booking' and status in ('pending','confirmed') and ((data->>'start')::timestamptz at time zone $3)::date = (now() at time zone $3)::date`,
+  unanswered: `type = 'chit' and data->>'kind' = 'enquiry' and status in ('new','read')`,
+  prepare: `type = 'chit' and data->>'kind' = 'order' and status in ('new','read','confirmed','paid')`,
+  paid_today: `type = 'chit' and data->>'paid_at' is not null and ((data->>'paid_at')::timestamptz at time zone $3)::date = (now() at time zone $3)::date`,
+  to_confirm: `((type = 'booking' and status = 'pending') or (type = 'chit' and data->>'kind' = 'order' and status in ('new','read')))`,
+} as const;
+const NEEDS_YOU = `(${PRED.to_confirm} or (${PRED.unanswered}))`;
+/** Filter keys a Hisaab number can open as a list. */
+export const HISAAB_VIEWS = ["bk_today", "unanswered", "prepare", "paid_today", "to_confirm", "needs_you"] as const;
 
 export type FeedFilter = { type?: string; status?: string; q?: string; scene?: string; day?: "today" | "week" | "" };
 
 export async function feed(q: Q, scope: Scope, f: FeedFilter = {}) {
   const demo = scope.kind === "demo" ? scope.demoSid : null;
-  const rows = await q.query<FeedItem & { h_bookings_today: number; h_unanswered: number; h_to_prepare: number; h_paid_today: number; total: number }>(
+  const rows = await q.query<FeedItem & { h_bookings_today: number; h_unanswered: number; h_to_prepare: number; h_paid_today: number; h_to_confirm: number; h_needs_you: number; total: number }>(
     `with items as (
       select 'chit'::text as type, c.id, c.lane_id, c.status, c.created_at as at, c.updated_at,
         jsonb_build_object('kind', c.kind, 'scene', c.scene, 'fields', c.fields, 'lines', c.lines, 'total', c.total_paise,
@@ -45,18 +57,26 @@ export async function feed(q: Q, scope: Scope, f: FeedFilter = {}) {
     ),
     counts as (
       select
-        count(*) filter (where type = 'booking' and status in ('pending','confirmed')
-          and ((data->>'start')::timestamptz at time zone $3)::date = (now() at time zone $3)::date)::int as h_bookings_today,
-        count(*) filter (where type = 'chit' and data->>'kind' = 'enquiry' and status in ('new','read'))::int as h_unanswered,
-        count(*) filter (where type = 'chit' and data->>'kind' = 'order' and status in ('new','read','confirmed','paid'))::int as h_to_prepare,
-        count(*) filter (where type = 'chit' and data->>'paid_at' is not null
-          and ((data->>'paid_at')::timestamptz at time zone $3)::date = (now() at time zone $3)::date)::int as h_paid_today
+        count(*) filter (where ${PRED.bk_today})::int as h_bookings_today,
+        count(*) filter (where ${PRED.unanswered})::int as h_unanswered,
+        count(*) filter (where ${PRED.prepare})::int as h_to_prepare,
+        count(*) filter (where ${PRED.paid_today})::int as h_paid_today,
+        count(*) filter (where ${PRED.to_confirm})::int as h_to_confirm,
+        count(*) filter (where ${NEEDS_YOU})::int as h_needs_you
       from items
     ),
     filtered as (
       select * from items
       where ($4::text is null or type = $4)
-        and ($5::text is null or ($5 = 'open' and status not in ('archived','done','declined','cancelled','unsubscribed')) or status = $5)
+        and ($5::text is null
+          or ($5 = 'open' and status not in ('archived','done','declined','cancelled','unsubscribed'))
+          or ($5 = 'bk_today' and ${PRED.bk_today})
+          or ($5 = 'unanswered' and ${PRED.unanswered})
+          or ($5 = 'prepare' and ${PRED.prepare})
+          or ($5 = 'paid_today' and ${PRED.paid_today})
+          or ($5 = 'to_confirm' and ${PRED.to_confirm})
+          or ($5 = 'needs_you' and ${NEEDS_YOU})
+          or status = $5)
         and ($6::text is null or scene = $6)
         and ($7::text is null or tsv @@ plainto_tsquery('simple', $7) or hay like '%' || lower($7) || '%')
         and ($8::text is null
@@ -73,6 +93,8 @@ export async function feed(q: Q, scope: Scope, f: FeedFilter = {}) {
     unanswered: first?.h_unanswered ?? 0,
     to_prepare: first?.h_to_prepare ?? 0,
     paid_today: first?.h_paid_today ?? 0,
+    to_confirm: first?.h_to_confirm ?? 0,
+    needs_you: first?.h_needs_you ?? 0,
   };
   const items: FeedItem[] = rows
     .filter((r) => r.id)

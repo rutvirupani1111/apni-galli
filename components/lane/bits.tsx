@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
-import { beacon, useLane, WalkLink, OpenDot, SPRING_UI, calmNow } from "./client";
+import { beacon, useLane, WalkLink, OpenDot } from "./client";
 
 /** Sticky header: the signboard the shutter's sign lands in. Tapping it on the Gate replays the shutter. */
 export function LaneHeader({ name, hi, isDemo }: { name: string; hi?: string; isDemo: boolean }) {
@@ -15,7 +15,7 @@ export function LaneHeader({ name, hi, isDemo }: { name: string; hi?: string; is
     </span>
   );
   return (
-    <header className="sticky top-0 z-40 border-b-2 border-[var(--soot)]" style={{ background: "color-mix(in srgb, var(--chalk) 94%, transparent)" }}>
+    <header className="lane-header sticky top-0 z-40 border-b-2 border-[var(--soot)]" style={{ background: "color-mix(in srgb, var(--chalk) 94%, transparent)" }}>
       {isDemo && (
         <p className="mono bg-[#1e1b18] px-4 py-1 text-center text-[0.72rem] uppercase text-[var(--haldi)]">
           Demo galli: yeh dukaan asli nahi hai. <a className="underline" href="/demo/galla">Apni chits yahan dekho</a>
@@ -48,9 +48,18 @@ export function StreetPlate({ items }: { items: { scene: string; label: string; 
   const cur = Math.max(0, items.findIndex((i) => i.scene === seg));
   const [x, setX] = useState(cur);
   useEffect(() => setX(cur), [cur]);
+  // the marker sets off when the walk starts, not when the next page arrives
+  useEffect(() => {
+    const on = (e: Event) => {
+      const i = items.findIndex((it) => it.scene === (e as CustomEvent<string>).detail);
+      if (i >= 0) setX(i);
+    };
+    window.addEventListener("galli-walk", on);
+    return () => window.removeEventListener("galli-walk", on);
+  }, [items]);
   const href = (s: string) => (s === "gate" ? `/w/${handle}` : `/w/${handle}/${s}`);
   return (
-    <nav aria-label="Galli ka naksha" className="tin fixed inset-x-0 bottom-0 z-40 h-14 border-x-0 border-b-0 border-t-2" style={{ borderColor: "#1e1b18" }}>
+    <nav aria-label="Galli ka naksha" className="street-plate tin fixed inset-x-0 bottom-0 z-40 h-14 border-x-0 border-b-0 border-t-2" style={{ borderColor: "#1e1b18" }}>
       <div className="relative mx-auto flex h-full max-w-xl items-stretch" onKeyDown={(e) => {
         if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
           const n = items[cur + (e.key === "ArrowRight" ? 1 : -1)];
@@ -60,13 +69,12 @@ export function StreetPlate({ items }: { items: { scene: string; label: string; 
           }
         }
       }}>
-        <span
-          aria-hidden="true"
-          className="absolute top-1 h-1.5 rounded-full"
-          style={{ left: `calc(${(x + 0.5) * (100 / items.length)}% - 14px)`, width: 28, background: "#c9962e", border: "1px solid #7a5414", transition: calmNow() ? "none" : `left 330ms ${SPRING_UI}` }}
-        />
-        {items.map((it) => (
-          <WalkLink key={it.scene} href={href(it.scene)} className="flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 pt-1.5 text-[#1e1b18]" label={it.label}>
+        {/* the brass "you are here" marker: one slot wide, slid with transform only */}
+        <span aria-hidden="true" className="plate-marker pointer-events-none absolute inset-y-0 left-0 flex justify-center" style={{ width: `${100 / items.length}%`, transform: `translateX(${x * 100}%)` }}>
+          <span className="mt-1 block h-1.5 w-7 rounded-full" style={{ background: "#c9962e", border: "1px solid #7a5414" }} />
+        </span>
+        {items.map((it, i) => (
+          <WalkLink key={it.scene} href={href(it.scene)} dir={i === cur ? "in" : i > cur ? "left" : "right"} className="flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 pt-1.5 text-[#1e1b18]" label={it.label}>
             <span data-plate={it.scene} className="contents" />
             <span className="h-5 w-6" aria-hidden="true">
               {it.icon}

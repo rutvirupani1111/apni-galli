@@ -160,7 +160,9 @@ export default async function CoverWall({ params }: { params: Promise<{ handle: 
             return (
               <li key={s} style={{ marginTop: i % 2 ? 18 : 0 }}>
                 <WalkLink href={s === "gate" ? `/w/${handle}` : `/w/${handle}/${s}`} className="block transition-transform hover:-translate-y-1" label={`${SCENE_META[s].name}: ${fallback}`}>
-                  <Cover lane={lane} s={s} t={d.masthead[s]} live={live} />
+                  <div data-door>
+                    <Cover lane={lane} s={s} t={d.masthead[s]} live={live} />
+                  </div>
                 </WalkLink>
               </li>
             );

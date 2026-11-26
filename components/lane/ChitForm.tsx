@@ -2,9 +2,9 @@
 // The chit that folds and flies. Validation is inline on blur, never on the first keypress.
 // Success is shown only after the server says 201; on a network failure the chit waits on the phone
 // (localStorage) and retries with backoff and the same idempotency key.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ChitField } from "@/lib/doc";
-import { beacon, idemKey } from "./client";
+import { beacon, calmNow, idemKey } from "./client";
 
 type Pending = { handle: string; scene: string; fields: Record<string, string | number>; idem: string; at: number };
 const KEY = "galli-pending-chits";
@@ -31,11 +31,17 @@ async function send(p: Pending, file?: File | null) {
   return fetch(`/api/w/${p.handle}/enquiry`, { method: "POST", body: fd });
 }
 
+// The chit's outline in four shapes with the same six points, so the path morphs cleanly:
+// the sheet, folded in half, the paper hat, the boat.
 const BOAT = [
   "M20 10 L180 10 L180 130 L100 130 L20 130 L20 70 Z",
+  "M20 66 L180 66 L180 130 L100 130 L20 130 L20 98 Z",
   "M40 70 L160 70 L172 112 L100 112 L28 112 L100 18 Z",
   "M8 78 L192 78 L154 124 L100 124 L46 124 L100 12 Z",
 ];
+const EASE_TORAN = "cubic-bezier(.65,0,.35,1)";
+// where the sheet sits inside the 320 x 150 drawing
+const SHEET = { x: 20, y: 10, w: 160, h: 120 };
 
 export function ChitForm({ handle, scene, fields, prefill, allowFile, title, compact, about }: { handle: string; scene: string; fields: ChitField[]; prefill?: Record<string, string>; allowFile?: boolean; title?: string; compact?: boolean; about?: string }) {
   const [vals, setVals] = useState<Record<string, string | number>>(() => ({ ...(prefill ?? {}) }));
@@ -46,6 +52,38 @@ export function ChitForm({ handle, scene, fields, prefill, allowFile, title, com
   const [file, setFile] = useState<File | null>(null);
   const idem = useRef(idemKey());
   const hp = useRef<HTMLInputElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const fromRect = useRef<DOMRect | null>(null);
+
+  /** 201 from the server: fold (or, under Calm, just say so). The form's own rect is where the paper starts. */
+  const sent = (tok: string) => {
+    setToken(tok);
+    fromRect.current = formRef.current?.getBoundingClientRect() ?? null;
+    setPhase(calmNow() ? "sent" : "folding");
+  };
+
+  // The sheet leaves the form: a blank ruled chit the size of the form shrinks onto the drawing's sheet,
+  // and the drawing takes over the fold from there.
+  useLayoutEffect(() => {
+    if (phase !== "folding") return;
+    const f = fromRect.current;
+    const svg = svgRef.current;
+    fromRect.current = null;
+    if (!f || !svg) return;
+    const r = svg.getBoundingClientRect();
+    const k = Math.min(r.width / 320, r.height / 150);
+    const to = { left: r.left + (r.width - 320 * k) / 2 + SHEET.x * k, top: r.top + (r.height - 150 * k) / 2 + SHEET.y * k, width: SHEET.w * k, height: SHEET.h * k };
+    const g = document.createElement("div");
+    g.className = "chit";
+    g.setAttribute("aria-hidden", "true");
+    Object.assign(g.style, { position: "fixed", left: f.left + "px", top: f.top + "px", width: f.width + "px", height: f.height + "px", margin: "0", zIndex: "45", pointerEvents: "none", transformOrigin: "0 0" });
+    document.body.appendChild(g);
+    const end = `translate(${to.left - f.left}px, ${to.top - f.top}px) scale(${to.width / f.width}, ${to.height / f.height})`;
+    const kill = () => g.remove();
+    g.animate([{ transform: "none", opacity: 1 }, { transform: end, opacity: 1, offset: 0.82 }, { transform: end, opacity: 0 }], { duration: 300, easing: EASE_TORAN, fill: "forwards" }).finished.then(kill, kill);
+    window.setTimeout(kill, 800);
+  }, [phase]);
 
   // retry anything left on the phone from an earlier failed send
   useEffect(() => {
@@ -60,10 +98,7 @@ export function ChitForm({ handle, scene, fields, prefill, allowFile, title, com
           if (r.status === 201 || r.status === 200) {
             const j = await r.json();
             writePending(readPending().filter((x) => x.idem !== p.idem));
-            if (p.idem === idem.current) {
-              setToken(j.token);
-              setPhase("folding");
-            }
+            if (p.idem === idem.current) sent(j.token);
           } else if (r.status >= 400 && r.status < 500 && r.status !== 429) {
             writePending(readPending().filter((x) => x.idem !== p.idem));
           }
@@ -83,10 +118,10 @@ export function ChitForm({ handle, scene, fields, prefill, allowFile, title, com
     };
   }, [handle]);
 
+  // 300 ms the sheet shrinks, 3 x 200 ms it folds, 300 ms it sails into the postbox
   useEffect(() => {
     if (phase !== "folding") return;
-    const reduce = document.documentElement.dataset.calm === "1" || matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const t = window.setTimeout(() => setPhase("sent"), reduce ? 200 : 950);
+    const t = window.setTimeout(() => setPhase("sent"), 1250);
     return () => window.clearTimeout(t);
   }, [phase]);
 
@@ -115,8 +150,7 @@ export function ChitForm({ handle, scene, fields, prefill, allowFile, title, com
       const r = await send(p, file);
       const j = await r.json().catch(() => ({}));
       if (r.status === 201 || r.status === 200) {
-        setToken(j.token);
-        setPhase("folding");
+        sent(j.token);
         beacon(handle, scene, "chit_sent");
         return;
       }
@@ -129,20 +163,36 @@ export function ChitForm({ handle, scene, fields, prefill, allowFile, title, com
   }
 
   if (phase === "folding" || phase === "sent") {
+    const folding = phase === "folding";
     return (
-      <div className="relative overflow-hidden rounded-md p-4" style={{ background: "color-mix(in srgb, var(--paper) 60%, transparent)" }} role="status" aria-live="polite">
-        <svg viewBox="0 0 320 150" className="h-32 w-full" aria-hidden="true">
-          <g style={{ animation: phase === "folding" ? "boat-sail 300ms 650ms cubic-bezier(.65,0,.35,1) forwards" : undefined, transform: phase === "sent" ? "translateX(170px) scale(.4)" : undefined, transformOrigin: "100px 70px", opacity: phase === "sent" ? 0 : 1 }}>
-            <path d={phase === "sent" ? BOAT[2] : BOAT[0]} fill="var(--paper)" stroke="#1e1b18" strokeWidth="2">
-              {phase === "folding" && <animate attributeName="d" values={BOAT.join(";")} keyTimes="0;0.5;1" dur="0.6s" fill="freeze" calcMode="spline" keySplines=".65 0 .35 1;.65 0 .35 1" />}
-            </path>
-          </g>
-          <g transform="translate(262 22) scale(.82)">
-            <path d="M0 30 a27 27 0 0 1 54 0 v92 h-54z" fill="var(--sindoor)" stroke="#1e1b18" strokeWidth="1.4" />
-            <rect x="10" y="44" width="34" height="6" rx="3" fill="#1e1b18" />
-          </g>
-        </svg>
-        <style>{`@keyframes boat-sail{to{transform:translateX(170px) scale(.4);opacity:0}}`}</style>
+      <div className="relative rounded-md p-4" style={{ background: "color-mix(in srgb, var(--paper) 60%, transparent)" }} role="status" aria-live="polite">
+        {(folding || !calmNow()) && (
+          <svg ref={svgRef} viewBox="0 0 320 150" className="h-32 w-full overflow-visible" aria-hidden="true">
+            <g className={folding ? "boat-sail" : undefined} style={{ transformOrigin: "100px 70px", ...(folding ? {} : { transform: "translateX(170px) scale(.4)", opacity: 0 }) }}>
+              <path d={folding ? BOAT[0] : BOAT[3]} fill="var(--paper)" stroke="#1e1b18" strokeWidth="2" strokeLinejoin="round">
+                {folding && <animate attributeName="d" values={BOAT.join(";")} keyTimes="0;0.333;0.667;1" dur="0.6s" begin="0.3s" fill="freeze" calcMode="spline" keySplines=".65 0 .35 1;.65 0 .35 1;.65 0 .35 1" />}
+              </path>
+              {/* the ruled lines and the crease: they fade as the paper folds over them */}
+              {folding && (
+                <g stroke="color-mix(in srgb, var(--enamel-blue) 40%, transparent)" strokeWidth="1">
+                  {[34, 54, 74, 94, 114].map((y) => (
+                    <line key={y} x1="30" x2="170" y1={y} y2={y} />
+                  ))}
+                  <line x1="20" x2="180" y1="70" y2="70" stroke="#1e1b18" strokeOpacity=".45" strokeDasharray="4 3" />
+                  <animate attributeName="opacity" values="1;0" dur="0.2s" begin="0.3s" fill="freeze" />
+                </g>
+              )}
+            </g>
+            {/* the postbox: its mouth takes the boat, and the box gives a small jolt */}
+            <g transform="translate(262 22) scale(.82)">
+              <g className={folding ? "postbox-gulp" : undefined}>
+                <path d="M0 30 a27 27 0 0 1 54 0 v92 h-54z" fill="var(--sindoor)" stroke="#1e1b18" strokeWidth="1.4" />
+                <rect x="10" y="44" width="34" height="6" rx="3" fill="#1e1b18" />
+                <rect x="6" y="70" width="42" height="16" rx="2" fill="none" stroke="#1e1b18" strokeOpacity=".5" />
+              </g>
+            </g>
+          </svg>
+        )}
         {phase === "sent" && (
           <div className="mt-2" style={{ animation: "plane-land 330ms var(--spring-ui) both" }}>
             <p className="sign text-2xl">Chit bhej di.</p>
@@ -160,7 +210,7 @@ export function ChitForm({ handle, scene, fields, prefill, allowFile, title, com
   }
 
   return (
-    <form onSubmit={submit} noValidate className={`chit hand-wrap px-4 pb-4 pt-5 sm:px-5 ${compact ? "" : "max-w-lg"}`} aria-label={title ?? "Enquiry chit"}>
+    <form ref={formRef} onSubmit={submit} noValidate className={`chit hand-wrap px-4 pb-4 pt-5 sm:px-5 ${compact ? "" : "max-w-lg"}`} aria-label={title ?? "Enquiry chit"}>
       {title && <p className="sign text-xl text-[#1e1b18]">{title}</p>}
       {about && <p className="mono text-[#4a4038]">ABOUT: {about}</p>}
       {fields.map((f) => {

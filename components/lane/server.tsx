@@ -19,7 +19,12 @@ export function sceneOrder(lane: PublicLane): AnyScene[] {
 export function FacadeFor({ lane, scene, className, label }: { lane: PublicLane; scene: AnyScene; className?: string; label?: string }) {
   const d = laneDna(lane);
   const st = computeStatus({ tz: lane.tz, hours: lane.hours, closures: lane.closures }, new Date());
-  return <Facade scene={scene} className={className} label={label} ctx={{ dna: d, name: lane.doc.name, hi: lane.doc.nameHi, seed: lane.doc.seed, open: st.open }} />;
+  // data-facade: the element a walking door grows into (a view-transition shared element)
+  return (
+    <div data-facade={scene}>
+      <Facade scene={scene} className={className} label={label} ctx={{ dna: d, name: lane.doc.name, hi: lane.doc.nameHi, seed: lane.doc.seed, open: st.open }} />
+    </div>
+  );
 }
 
 export function SignSvg({ lane, w = 520, h = 120 }: { lane: PublicLane; w?: number; h?: number }) {
