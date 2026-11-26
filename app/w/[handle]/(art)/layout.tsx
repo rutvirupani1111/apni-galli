@@ -5,6 +5,7 @@ import { triadVars } from "@/lib/palette";
 import { DeviceToggles, LaneProvider, RemixBuildingLink } from "@/components/lane/client";
 import { LaneHeader, StreetPlate } from "@/components/lane/bits";
 import { laneDna, plateItems, sceneOrder } from "@/components/lane/server";
+import { computeStatus } from "@/lib/status";
 
 export const revalidate = 300;
 
@@ -21,11 +22,13 @@ export default async function LaneLayout({ children, params }: { children: React
     );
   }
   const d = laneDna(lane);
+  const now = new Date();
+  const st = computeStatus({ tz: lane.tz, hours: lane.hours, closures: lane.closures }, now);
   return (
     <div style={triadVars(d.palette) as React.CSSProperties} className="min-h-dvh pb-16">
       <KitDefs awning={d.awning} />
       <LaneProvider handle={lane.handle} scenes={sceneOrder(lane)}>
-        <LaneHeader name={lane.doc.name} hi={lane.doc.nameHi} isDemo={lane.isDemo} />
+        <LaneHeader name={lane.doc.name} hi={lane.doc.nameHi} isDemo={lane.isDemo} status={{ open: st.open, short: st.short, asof: now.toISOString() }} />
         {children}
         <footer className="mx-auto mt-16 max-w-6xl px-4 pb-10">
           <div className="tin flex flex-col gap-4 rounded-md p-4 sm:flex-row sm:items-center sm:justify-between" style={{ boxShadow: "var(--shadow-paper)" }}>

@@ -460,9 +460,9 @@ export function LiveText({ kind, item, fallback, className }: { kind: "line" | "
   );
 }
 
-export function OpenDot() {
+export function OpenDot({ fallback }: { fallback?: boolean } = {}) {
   const { live } = useLane();
-  const open = live?.status.open;
+  const open = live?.status.open ?? fallback;
   return (
     <span
       aria-hidden="true"

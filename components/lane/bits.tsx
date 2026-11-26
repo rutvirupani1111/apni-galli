@@ -4,8 +4,10 @@ import { usePathname } from "next/navigation";
 import { beacon, useLane, WalkLink, OpenDot } from "./client";
 
 /** Sticky header: the signboard the shutter's sign lands in. Tapping it on the Gate replays the shutter. */
-export function LaneHeader({ name, hi, isDemo }: { name: string; hi?: string; isDemo: boolean }) {
+export function LaneHeader({ name, hi, isDemo, status }: { name: string; hi?: string; isDemo: boolean; status: { open: boolean; short: string; asof: string } }) {
   const { handle, live } = useLane();
+  // the status as of the last render paints first; the live island replaces it, with a 150 ms fade, only if it differs
+  const short = live?.status.short ?? status.short;
   const path = usePathname();
   const onGate = path === `/w/${handle}` || path === `/w/${handle}/`;
   const sign = (
@@ -32,8 +34,10 @@ export function LaneHeader({ name, hi, isDemo }: { name: string; hi?: string; is
           </WalkLink>
         )}
         <span className="mono ml-auto flex items-center gap-2 text-[0.78rem]">
-          <OpenDot />
-          <span className="max-w-[46vw] truncate">{live?.status.short ?? "…"}</span>
+          <OpenDot fallback={status.open} />
+          <span key={short} className={`max-w-[46vw] truncate ${live && live.status.short !== status.short ? "status-swap" : ""}`} data-asof={live ? undefined : status.asof}>
+            {short}
+          </span>
         </span>
       </div>
     </header>

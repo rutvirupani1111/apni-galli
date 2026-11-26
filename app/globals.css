@@ -775,3 +775,16 @@ kbd, .kbd {
 :root[data-vt="saada-r"]::view-transition-new(root) { animation: saada-in-r 200ms ease-out both; }
 .scene-root[data-enter="vt-calm"] .plane, .scene-root[data-enter^="vt-saada"] .plane { animation: none; }
 [data-saada="1"] .land .plane { animation: fade-in 200ms ease-out both; }
+
+/* Under Calm, reduced motion and Saada the walk's view transition is the crossfade: the arriving scene and its
+   planes do not fade in a second time inside it */
+:root[data-calm="1"] .scene-root[data-enter^="vt"],
+:root[data-calm="1"] .scene-root[data-enter^="vt"] .plane { animation: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  .scene-root[data-enter^="vt"],
+  .scene-root[data-enter^="vt"] .plane { animation: none !important; }
+}
+[data-saada="1"] .scene-root[data-enter^="vt"] .plane { animation: none; }
+
+/* the live island's status replaces the rendered one with a 150 ms fade, and only when it differs */
+.status-swap { animation: fade-in 150ms ease-out both; }
