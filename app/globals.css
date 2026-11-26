@@ -766,3 +766,12 @@ kbd, .kbd {
   .flatpack .plane, .postbox-gulp, .slot-grow, .token-pop { animation-name: fade-in !important; animation-delay: 0ms !important; }
 }
 :root[data-calm="1"] .flatpack .plane, :root[data-calm="1"] .postbox-gulp, :root[data-calm="1"] .slot-grow, :root[data-calm="1"] .token-pop { animation-name: fade-in !important; animation-delay: 0ms !important; }
+
+/* Calm and Saada walks: a 200 ms crossfade of the whole street (Saada adds a 24 px slide), the header and
+   the street plate holding still; the new scene's planes do not land on their own */
+:root[data-vt="calm"]::view-transition-old(root), :root[data-vt="calm"]::view-transition-new(root),
+:root[data-vt^="saada"]::view-transition-old(root) { animation-duration: 200ms; }
+:root[data-vt="saada"]::view-transition-new(root) { animation: saada-in 200ms ease-out both; }
+:root[data-vt="saada-r"]::view-transition-new(root) { animation: saada-in-r 200ms ease-out both; }
+.scene-root[data-enter="vt-calm"] .plane, .scene-root[data-enter^="vt-saada"] .plane { animation: none; }
+[data-saada="1"] .land .plane { animation: fade-in 200ms ease-out both; }

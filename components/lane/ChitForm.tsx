@@ -4,7 +4,7 @@
 // (localStorage) and retries with backoff and the same idempotency key.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ChitField } from "@/lib/doc";
-import { beacon, calmNow, idemKey } from "./client";
+import { beacon, calmNow, idemKey, reveal } from "./client";
 
 type Pending = { handle: string; scene: string; fields: Record<string, string | number>; idem: string; at: number };
 const KEY = "galli-pending-chits";
@@ -54,30 +54,37 @@ export function ChitForm({ handle, scene, fields, prefill, allowFile, title, com
   const hp = useRef<HTMLInputElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const inDialog = useRef(false);
   const fromRect = useRef<DOMRect | null>(null);
 
   /** 201 from the server: fold (or, under Calm, just say so). The form's own rect is where the paper starts. */
   const sent = (tok: string) => {
     setToken(tok);
     fromRect.current = formRef.current?.getBoundingClientRect() ?? null;
+    inDialog.current = !!formRef.current?.closest("[role=dialog]");
     setPhase(calmNow() ? "sent" : "folding");
   };
 
   // The sheet leaves the form: a blank ruled chit the size of the form shrinks onto the drawing's sheet,
   // and the drawing takes over the fold from there.
   useLayoutEffect(() => {
-    if (phase !== "folding") return;
+    if (phase !== "folding" && phase !== "sent") return;
     const f = fromRect.current;
-    const svg = svgRef.current;
     fromRect.current = null;
-    if (!f || !svg) return;
+    if (!f) return;
+    // the status box is far shorter than the form: the page may have closed up above it
+    reveal(boxRef.current, true);
+    const svg = svgRef.current;
+    if (phase !== "folding" || !svg) return;
     const r = svg.getBoundingClientRect();
     const k = Math.min(r.width / 320, r.height / 150);
     const to = { left: r.left + (r.width - 320 * k) / 2 + SHEET.x * k, top: r.top + (r.height - 150 * k) / 2 + SHEET.y * k, width: SHEET.w * k, height: SHEET.h * k };
     const g = document.createElement("div");
     g.className = "chit";
     g.setAttribute("aria-hidden", "true");
-    Object.assign(g.style, { position: "fixed", left: f.left + "px", top: f.top + "px", width: f.width + "px", height: f.height + "px", margin: "0", zIndex: "45", pointerEvents: "none", transformOrigin: "0 0" });
+    // under the sticky header and street plate, but over the shutter when the chit came through its letterbox
+    Object.assign(g.style, { position: "fixed", left: f.left + "px", top: f.top + "px", width: f.width + "px", height: f.height + "px", margin: "0", zIndex: inDialog.current ? "75" : "35", pointerEvents: "none", transformOrigin: "0 0" });
     document.body.appendChild(g);
     const end = `translate(${to.left - f.left}px, ${to.top - f.top}px) scale(${to.width / f.width}, ${to.height / f.height})`;
     const kill = () => g.remove();
@@ -165,7 +172,7 @@ export function ChitForm({ handle, scene, fields, prefill, allowFile, title, com
   if (phase === "folding" || phase === "sent") {
     const folding = phase === "folding";
     return (
-      <div className="relative rounded-md p-4" style={{ background: "color-mix(in srgb, var(--paper) 60%, transparent)" }} role="status" aria-live="polite">
+      <div ref={boxRef} className="relative rounded-md p-4" style={{ background: "color-mix(in srgb, var(--paper) 60%, transparent)" }} role="status" aria-live="polite">
         {(folding || !calmNow()) && (
           <svg ref={svgRef} viewBox="0 0 320 150" className="h-32 w-full overflow-visible" aria-hidden="true">
             <g className={folding ? "boat-sail" : undefined} style={{ transformOrigin: "100px 70px", ...(folding ? {} : { transform: "translateX(170px) scale(.4)", opacity: 0 }) }}>

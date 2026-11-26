@@ -1,9 +1,9 @@
 "use client";
 // Menu Board: a tall chalk board, and the order chit that slides in beside it (stacked on phones).
 // Stock is per day and enforced in one UPDATE ... WHERE sold + n <= cap; the board shows what is left.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { WEEKDAYS_SHORT, weekdayOf } from "@/lib/time";
-import { beacon, idemKey } from "./client";
+import { beacon, idemKey, reveal } from "./client";
 
 type Item = { id: string; name: string; hi?: string; blurb: string; price_paise: number; cap: number | null };
 const rs = (p: number) => "₹" + (p / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
@@ -19,6 +19,11 @@ export function MenuBoard({ handle, items, days, pickupNote, mode, laneName, upi
   const [qr, setQr] = useState<string>("");
   const [idem, setIdem] = useState("");
   const [flash, setFlash] = useState<string | null>(null);
+  const doneRef = useRef<HTMLDivElement>(null);
+  // the order chit is much shorter than the board and form it replaces: bring it into view
+  useEffect(() => {
+    if (done) reveal(doneRef.current);
+  }, [done]);
 
   useEffect(() => setIdem(idemKey()), []);
   useEffect(() => {
@@ -85,7 +90,7 @@ export function MenuBoard({ handle, items, days, pickupNote, mode, laneName, upi
 
   if (done) {
     return (
-      <div className="chit mx-auto max-w-md px-5 pb-5 pt-6" role="status" style={{ animation: "plane-land 330ms var(--spring-soft) both" }}>
+      <div ref={doneRef} className="chit mx-auto max-w-md scroll-mt-24 px-5 pb-5 pt-6" role="status" style={{ animation: "plane-land 330ms var(--spring-soft) both" }}>
         <p className="mono text-[#4a4038]">ORDER {done.code}</p>
         <p className="sign mt-1 text-3xl text-[#1e1b18]">Order chala gaya.</p>
         <ul className="mono mt-3 space-y-1 text-[#1e1b18]">
@@ -124,7 +129,7 @@ export function MenuBoard({ handle, items, days, pickupNote, mode, laneName, upi
   }
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[1.25fr_1fr] lg:items-start">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] lg:items-start">
       <div className="relative rounded-md border-[10px] border-[#3b2a12] p-5 text-[#fff4e0] shadow-[var(--shadow-paper)]" style={{ background: "#24302b", backgroundImage: "radial-gradient(rgba(255,255,255,.05) 1px, transparent 1px)", backgroundSize: "7px 7px" }}>
         <p className="sign text-3xl text-[var(--haldi)]">{mode === "menu" ? "Aaj ka menu" : "Naya maal"}</p>
         <p className="mono mt-1 text-[#fff4e0]/75">{pickupNote}</p>

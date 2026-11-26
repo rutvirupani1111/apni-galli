@@ -92,7 +92,7 @@ export function CounterScene({ lane, replaces }: { lane: PublicLane; replaces?: 
     <SceneRoot scene="counter">
       {/* the counter seen from above: a wooden band with the stall leaning in from the left */}
       <section className="relative mt-4 border-y-4 border-[#3b2a12]" style={{ background: "color-mix(in srgb, var(--brick) 25%, var(--chalk))" }}>
-        <div className="mx-auto grid max-w-6xl gap-6 px-4 py-6 md:grid-cols-[180px_1fr]">
+        <div className="mx-auto grid max-w-6xl grid-cols-[minmax(0,1fr)] gap-6 px-4 py-6 md:grid-cols-[180px_minmax(0,1fr)]">
           <div className="hidden md:block">
             <FacadeFor lane={lane} scene="counter" />
           </div>
@@ -103,7 +103,7 @@ export function CounterScene({ lane, replaces }: { lane: PublicLane; replaces?: 
           </div>
         </div>
       </section>
-      <section className="mx-auto mt-6 grid max-w-6xl gap-10 px-4 lg:grid-cols-[1.3fr_1fr]">
+      <section className="mx-auto mt-6 grid max-w-6xl grid-cols-[minmax(0,1fr)] gap-10 px-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
         {enquiry ? (
           <>
             <div>

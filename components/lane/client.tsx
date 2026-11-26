@@ -92,6 +92,22 @@ export function saadaNow() {
   return typeof document !== "undefined" && document.documentElement.dataset.saada === "1";
 }
 
+/** Bring a result into view just under the sticky header, when the form above it has shrunk away and left
+ *  the visitor looking at the footer. Returns true if it had to move. Inside the shutter's own scroller it
+ *  scrolls that instead of the page. */
+export function reveal(el: Element | null | undefined, instant = false): boolean {
+  if (!el) return false;
+  if (el.closest("[role=dialog]")) {
+    el.scrollIntoView({ block: "nearest" });
+    return false;
+  }
+  const r = el.getBoundingClientRect();
+  const head = document.querySelector(".lane-header")?.getBoundingClientRect().bottom ?? 0;
+  if (r.top >= head + 4 && r.top < innerHeight * 0.55) return false;
+  window.scrollBy({ top: r.top - head - 12, behavior: instant || calmNow() ? "auto" : "smooth" });
+  return true;
+}
+
 export function beacon(handle: string, scene: string, event: string, from?: string) {
   try {
     const body = JSON.stringify({ lane: handle, scene, event, from });
@@ -117,7 +133,9 @@ export function LaneProvider({ handle, scenes, children }: { handle: string; sce
   useEffect(() => {
     // the live island loads after first paint; the page itself is never re-rendered for it
     const id = window.requestIdleCallback ? window.requestIdleCallback(refreshLive, { timeout: 1200 }) : window.setTimeout(refreshLive, 300);
-    const prefetch = () => scenes.forEach((s) => router.prefetch(s === "gate" ? `/w/${handle}` : `/w/${handle}/${s}`));
+    // full prefetch: the buildings are dynamic routes, and an "auto" prefetch would stop at the layout, so every
+    // walk would wait on the network with the old scene already gone. The pages are CDN-cached, so this is cheap.
+    const prefetch = () => scenes.forEach((s) => router.prefetch(s === "gate" ? `/w/${handle}` : `/w/${handle}/${s}`, { kind: "full" as never }));
     const pid = window.requestIdleCallback ? window.requestIdleCallback(prefetch) : window.setTimeout(prefetch, 1500);
     return () => {
       if (window.cancelIdleCallback) {
@@ -162,11 +180,26 @@ export function LaneProvider({ handle, scenes, children }: { handle: string; sce
       const vtOk = typeof doc.startViewTransition === "function";
 
       // Calm: a 200 ms crossfade. Saada (low power): the same plus a 24 px slide. Focus and URL behave the same.
+      // The old scene stays on screen until the new one has arrived, so a slow network never shows a blank street.
       if (calmNow() || saadaNow()) {
         const saada = saadaNow() && !calmNow();
-        const out = saada ? [{ opacity: 1, transform: "none" }, { opacity: 0, transform: `translateX(${dir === "right" ? 24 : -24}px)` }] : [{ opacity: 1 }, { opacity: 0 }];
         const enter = saada ? (dir === "right" ? "saada-r" : "saada") : "calm";
-        root.animate(out, { duration: 200, easing: "ease-out", fill: "forwards" }).finished.then(() => go(enter), () => go(enter));
+        if (vtOk) {
+          html.dataset.vt = enter;
+          const vt = doc.startViewTransition!(async () => {
+            html.dataset.walk = `vt-${enter}`;
+            router.push(href, { scroll: false });
+            await waitForScene(target);
+            window.scrollTo({ top: 0 });
+          });
+          walking.current = { href, skip: () => vt.skipTransition() };
+          vt.finished.finally(() => {
+            delete html.dataset.vt;
+            walking.current = null;
+          });
+          return;
+        }
+        go(enter);
         return;
       }
 

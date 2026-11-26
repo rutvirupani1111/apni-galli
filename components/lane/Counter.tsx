@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { addDays, localDate, weekdayOf, WEEKDAYS_SHORT } from "@/lib/time";
-import { SPRING_SOFT, SPRING_UI, beacon, calmNow } from "./client";
+import { SPRING_SOFT, SPRING_UI, beacon, calmNow, reveal } from "./client";
 
 type DocVT = Document & { startViewTransition?: (cb: () => void) => { finished: Promise<void> } };
 
@@ -73,9 +73,9 @@ export function Counter({ handle, services, tz, laneName, replaces }: { handle: 
   const railRef = useRef<HTMLDivElement>(null);
   const jarRef = useRef<HTMLDivElement>(null);
   const tokenRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
   const stubRef = useRef<HTMLDivElement>(null);
   const viaVt = useRef(false);
-  const visitorTz = typeof Intl !== "undefined" ? Intl.DateTimeFormat().resolvedOptions().timeZone : tz;
 
   const load = useCallback(async () => {
     if (!svc) return;
@@ -228,6 +228,8 @@ export function Counter({ handle, services, tz, laneName, replaces }: { handle: 
       const j = await r.json().catch(() => ({}));
       if (r.status === 201) {
         beacon(handle, "counter", "booked");
+        const moved = reveal(rootRef.current);
+        if (moved && !calmNow()) await new Promise((r) => window.setTimeout(r, 420));
         const from = hookPoint(railRef.current?.querySelector(`[data-slot="${hold.start}"]`));
         const jr = jarRef.current?.getBoundingClientRect();
         if (from && jr && !calmNow()) {
@@ -305,7 +307,7 @@ export function Counter({ handle, services, tz, laneName, replaces }: { handle: 
   if (!services.length) return <p className="text-[var(--muted)]">Abhi koi service nahi hai.</p>;
 
   if (booked) {
-    const ownerDiff = booked.tz !== visitorTz;
+    const ownerDiff = fmtD(booked.start, booked.tz) + fmtT(booked.start, booked.tz) !== fmtD(booked.start) + fmtT(booked.start);
     const ics = `data:text/calendar;charset=utf-8,${encodeURIComponent(booked.ics)}`;
     const link = `${location.origin}/c/${booked.publicToken}`;
     return (
@@ -354,7 +356,7 @@ export function Counter({ handle, services, tz, laneName, replaces }: { handle: 
   const cur = services.find((s) => s.id === svc)!;
 
   return (
-    <div className="space-y-4">
+    <div ref={rootRef} className="space-y-4">
       {/* tin service tags */}
       <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Service">
         {services.map((s, i) => (

@@ -123,6 +123,7 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
   const [reply, setReply] = useState("");
   const [views, setViews] = useState(initialViews ?? []);
   const [offline, setOffline] = useState(false);
+  const [railOpen, setRailOpen] = useState(false);
   const etag = useRef<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const replyRef = useRef<HTMLTextAreaElement>(null);
@@ -483,7 +484,17 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
 
       <div className="mt-4 grid gap-4 lg:grid-cols-[200px_minmax(0,1fr)_minmax(0,1.1fr)]">
         {/* filter rail */}
-        <aside className="rail flex flex-col gap-3 self-start" aria-label="Filters">
+        {/* phones: the list comes first; search stays on top and the rest of the rail folds away */}
+        <div className="flex items-center gap-2 lg:hidden">
+          <input className="input" aria-label="Dhoondo: naam, phone, chit, item" placeholder="Dhoondo: naam, phone, chit" value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} />
+          <button type="button" className="btn shrink-0" aria-expanded={railOpen} aria-controls="galla-rail" onClick={() => setRailOpen((o) => !o)}>
+            Filter{[filter.type !== "", filter.status !== "open", filter.day !== ""].filter(Boolean).length ? ` (${[filter.type !== "", filter.status !== "open", filter.day !== ""].filter(Boolean).length})` : ""}
+            <svg viewBox="0 0 12 8" className="size-3" style={{ transform: railOpen ? "rotate(180deg)" : undefined, transition: "transform 150ms" }} aria-hidden="true">
+              <path d="M1 1.5 6 6.5 11 1.5" fill="none" stroke="currentColor" strokeWidth="2" />
+            </svg>
+          </button>
+        </div>
+        <aside id="galla-rail" className={`rail flex-col gap-3 self-start ${railOpen ? "flex" : "hidden"} lg:flex`} aria-label="Filters">
           <div>
             <label className="rail-h flex items-center justify-between" htmlFor="g-search">
               <span>Dhoondo</span>
