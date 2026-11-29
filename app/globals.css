@@ -916,3 +916,20 @@ kbd, .kbd {
 /* the Plain Lane stays plain, but its links and radios are still a finger wide */
 .plain-lane a { display: inline-block; padding-block: 3px; }
 .plain-lane input[type="radio"] { width: 1.5rem; height: 1.5rem; }
+
+/* the Rooftop map. The marker is the lane's own gate, framed, on a brass stem; the dot at its foot is the door */
+.map-door { display: flex; flex-direction: column; align-items: center; width: 52px; pointer-events: none; filter: drop-shadow(2px 3px 0 color-mix(in srgb, var(--brick) 35%, transparent)); }
+.map-door-card { display: block; width: 52px; overflow: hidden; border: 2px solid var(--soot); border-radius: 4px 4px 2px 2px; background: var(--chalk); }
+.map-door .stage { perspective: none; }
+.map-door .planes, .map-door .plane { transform: none !important; transition: none !important; animation: none !important; }
+.map-door-stem { display: block; width: 3px; height: 14px; background: #7a5414; }
+.map-door-dot { display: block; width: 12px; height: 12px; margin-top: -1px; border-radius: 50%; background: #c9962e; border: 2px solid #7a5414; }
+/* the studio's brass pin: the owner drags it onto their door */
+.map-pin-brass { width: 34px; height: 48px; cursor: grab; touch-action: none; filter: drop-shadow(2px 3px 0 rgba(30, 27, 24, 0.3)); }
+.map-pin-brass:active { cursor: grabbing; }
+.map-frame .maplibregl-map { font-family: var(--font-mono); }
+.map-frame .maplibregl-ctrl-attrib { background: color-mix(in srgb, var(--chalk) 88%, transparent); color: var(--soot); font-size: 10px; }
+.map-frame .maplibregl-ctrl-attrib a { color: inherit; }
+.map-frame .maplibregl-ctrl-group { border: 1.5px solid var(--soot); border-radius: 5px; box-shadow: none; }
+.map-frame .maplibregl-ctrl-group button { width: 36px; height: 36px; }
+.map-frame .maplibregl-cooperative-gesture-screen { font-family: var(--font-mono); font-size: 0.85rem; }

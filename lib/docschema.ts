@@ -23,7 +23,16 @@ export const LaneDocSchema = z.object({
   counterMode: z.enum(["booking", "enquiry"]),
   menuMode: z.enum(["menu", "catalogue"]),
   chitFields: z.array(Field).min(1).max(10),
-  contact: z.object({ whatsapp: t(20).optional(), phone: t(20).optional(), email: t(160).optional(), address: t(200).optional(), mapQuery: t(120).optional(), instagram: t(80).optional() }),
+  contact: z.object({
+    whatsapp: t(20).optional(),
+    phone: t(20).optional(),
+    email: t(160).optional(),
+    address: t(200).optional(),
+    mapQuery: t(120).optional(),
+    instagram: t(80).optional(),
+    // the owner's door: 6 decimals is about 10 cm, which is all a doorway needs
+    mapPin: z.object({ lat: z.number().min(-85).max(85), lon: z.number().min(-180).max(180), note: t(80).optional() }).optional(),
+  }),
   upi: z.object({ vpa: z.string().regex(UPI_RE).optional().or(z.literal("")), name: t(60).optional() }),
   loft: z.object({ story: t(1500), steps: z.array(t(160)).max(8), tools: z.array(t(60)).max(12) }),
   window: z.object({

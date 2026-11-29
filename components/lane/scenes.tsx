@@ -10,6 +10,7 @@ import { ChitForm } from "./ChitForm";
 import { Counter } from "./Counter";
 import { MenuBoard } from "./MenuBoard";
 import { MapTap, PostboxForm } from "./bits";
+import { RaastaMap } from "./RaastaMap";
 import { EmptyBoard, EmptyHooks, EmptyNotes, EmptyRack } from "./Empty";
 import { SceneRoot, WalkLink } from "./client";
 import { CoverMotif, FacadeFor, laneDna } from "./server";
@@ -318,13 +319,33 @@ export function RooftopScene({ lane }: { lane: PublicLane }) {
                 </a>
               </li>
             )}
-            {c.address && (
+            {c.mapPin ? (
               <li className="py-3">
-                <p>{c.address}</p>
-                <div className="mt-2">
-                  <MapTap query={c.mapQuery || c.address} />
-                </div>
+                {c.address && <p className="mb-3">{c.address}</p>}
+                <RaastaMap
+                  pin={c.mapPin}
+                  name={lane.doc.name}
+                  handle={lane.handle}
+                  marker={
+                    <span className="map-door" aria-hidden="true">
+                      <span className="map-door-card">
+                        <FacadeFor lane={lane} scene="gate" bare />
+                      </span>
+                      <span className="map-door-stem" />
+                      <span className="map-door-dot" />
+                    </span>
+                  }
+                />
               </li>
+            ) : (
+              c.address && (
+                <li className="py-3">
+                  <p>{c.address}</p>
+                  <div className="mt-2">
+                    <MapTap query={c.mapQuery || c.address} />
+                  </div>
+                </li>
+              )
             )}
             <li className="mono py-3 text-[var(--muted)]">{st.line}</li>
           </ul>

@@ -1,5 +1,7 @@
 // The tick: every job is idempotent and every sweep runs in chunks of 2,000 rows that commit between chunks.
-// Vercel's daily cron calls it (GET with Bearer CRON_SECRET); a free external scheduler can call it every 10 min.
+// Vercel Schedules calls it every 15 minutes (the "galli-tick" schedule in vercel.json: GET with Bearer CRON_SECRET).
+// On Hobby each run can land up to 15 minutes late, so two runs can be up to about 30 minutes apart; the reminder
+// windows below are 30 minutes wide for that reason. A run delivered twice carries the same ce-id and is skipped.
 import { withSystem, type Q } from "@/lib/db";
 import { queueMail, isEmail } from "@/lib/email";
 import { fmtInTz, localDate, tzParts } from "@/lib/time";
@@ -48,16 +50,19 @@ async function tick() {
   }
   out.sessions = await chunked(`with x as (select id from sessions where expires_at < now() limit 2000), d as (delete from sessions s using x where s.id = x.id returning 1) select count(*)::int as n from d`);
   out.rate_buckets = await chunked(`with x as (select key from rate_buckets where refilled_at < now() - interval '1 day' limit 2000), d as (delete from rate_buckets r using x where r.key = x.key returning 1) select count(*)::int as n from d`);
+  // each scheduled run leaves one job_runs row (its ce-id and counters, 96 a day); three days of them are kept
+  out.tick_log = await chunked(`with x as (select run_key from job_runs where job = 'tick' and ran_at < now() - interval '3 days' limit 2000), d as (delete from job_runs j using x where j.job = 'tick' and j.run_key = x.run_key returning 1) select count(*)::int as n from d`);
 
-  // reminders at about 24 h and about 2 h before the slot; each stamp makes it send once
+  // reminders at about 24 h and about 2 h before the slot; each stamp makes it send once. The windows are
+  // 30 minutes wide because runs come every 15 minutes and each can be up to 15 minutes late.
   out.reminders = await withSystem(async (q) => {
     const due = await q.query<{ id: string; which: string; slot_s: string; visitor_contact: string; public_token: string; service: string; tz: string; lane_id: string; owner_id: string; name: string }>(
-      `select b.id, case when lower(b.slot) < now() + interval '2 hours 10 minutes' then '2' else '24' end as which, lower(b.slot) as slot_s,
+      `select b.id, case when lower(b.slot) < now() + interval '2 hours 30 minutes' then '2' else '24' end as which, lower(b.slot) as slot_s,
               b.visitor_contact, b.public_token, s.name->>'en' as service, l.tz, l.id as lane_id, l.owner_id, l.draft->>'name' as name
          from bookings b join services s on s.id = b.service_id join lanes l on l.id = b.lane_id
         where b.status = 'confirmed' and not l.is_demo and lower(b.slot) > now()
-          and ((lower(b.slot) < now() + interval '24 hours 10 minutes' and b.reminder_24_sent_at is null)
-            or (lower(b.slot) < now() + interval '2 hours 10 minutes' and b.reminder_2_sent_at is null))
+          and ((lower(b.slot) < now() + interval '24 hours 30 minutes' and b.reminder_24_sent_at is null)
+            or (lower(b.slot) < now() + interval '2 hours 30 minutes' and b.reminder_2_sent_at is null))
         limit 500 for update of b skip locked`,
     );
     for (const b of due) {
@@ -175,8 +180,25 @@ async function handler(req: Request) {
   if (!secret || req.headers.get("authorization") !== `Bearer ${secret}`) return new Response("Unauthorized", { status: 401 });
   const purge = new URL(req.url).searchParams.get("purge_demo");
   if (purge) return Response.json({ ok: true, ...(await purgeDemo(purge.split(","))), at: new Date().toISOString() });
-  const out = await tick();
-  return Response.json({ ok: true, ...out, at: new Date().toISOString() });
+  // Vercel Schedules sends the run's execution id as ce-id, and a run delivered twice keeps the same id.
+  // The first delivery claims it in job_runs; a repeat is logged and does nothing. A manual call has no ce-id.
+  const run = req.headers.get("ce-id")?.slice(0, 200) || null;
+  const scheduledAt = req.headers.get("ce-vssscheduledat");
+  if (run && !(await withSystem((q) => claim(q, "tick", run)))) {
+    console.log(JSON.stringify({ tick: "duplicate", run, scheduledAt }));
+    return Response.json({ ok: true, duplicate: true, run, at: new Date().toISOString() });
+  }
+  const started = Date.now();
+  let out: Record<string, number>;
+  try {
+    out = await tick();
+  } catch (e) {
+    console.error(JSON.stringify({ tick: "failed", run: run ?? "manual", scheduledAt, error: (e as Error).message.slice(0, 300) }));
+    throw e;
+  }
+  console.log(JSON.stringify({ tick: "done", run: run ?? "manual", scheduledAt, ms: Date.now() - started, ...out }));
+  if (run) await withSystem((q) => q.query("update job_runs set detail = $2::jsonb where job = 'tick' and run_key = $1", [run, JSON.stringify(out)]));
+  return Response.json({ ok: true, run, ...out, at: new Date().toISOString() });
 }
 export const GET = handler;
 export const POST = handler;

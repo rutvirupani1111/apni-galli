@@ -16,6 +16,9 @@ export type WindowItem = {
   tag?: string;
 };
 
+/** The shop's own door, placed once by the owner on the Rooftop map. note is the landmark line visitors read. */
+export type MapPin = { lat: number; lon: number; note?: string };
+
 export type LaneDoc = {
   name: string;
   nameHi?: string;
@@ -27,7 +30,7 @@ export type LaneDoc = {
   counterMode: "booking" | "enquiry";
   menuMode: "menu" | "catalogue";
   chitFields: ChitField[];
-  contact: { whatsapp?: string; phone?: string; email?: string; address?: string; mapQuery?: string; instagram?: string };
+  contact: { whatsapp?: string; phone?: string; email?: string; address?: string; mapQuery?: string; instagram?: string; mapPin?: MapPin };
   upi: { vpa?: string; name?: string };
   loft: { story: string; steps: string[]; tools: string[] };
   window: { title: string; items: WindowItem[] };
@@ -61,7 +64,7 @@ export function diffSummary(a: LaneDoc | null, b: LaneDoc): string {
     Gate: [x.name, x.nameHi ?? "", x.tagline, x.city].join("|"),
     Loft: [x.loft.story, ...x.loft.steps, ...x.loft.tools].join("|"),
     Postbox: x.postbox.pitch,
-    Rooftop: [x.rooftop.note, JSON.stringify(x.contact)].join("|"),
+    Rooftop: [x.rooftop.note, JSON.stringify({ ...x.contact, mapPin: undefined })].join("|"),
     Counter: x.counter.pitch,
     "Menu Board": [x.menu.pitch, x.menu.pickupNote].join("|"),
     Noticeboard: x.notice.pitch,
@@ -76,6 +79,12 @@ export function diffSummary(a: LaneDoc | null, b: LaneDoc): string {
   if (added) parts.push(`${added} new item${added > 1 ? "s" : ""}`);
   if (removed) parts.push(`${removed} item${removed > 1 ? "s" : ""} removed`);
   if (edited) parts.push(`${edited} item${edited > 1 ? "s" : ""} edited`);
+  const pa = a.contact.mapPin;
+  const pb = b.contact.mapPin;
+  if (!pa && pb) parts.push("map pin placed");
+  else if (pa && !pb) parts.push("map pin removed");
+  else if (pa && pb && (pa.lat !== pb.lat || pa.lon !== pb.lon)) parts.push("map pin moved");
+  else if (pa && pb && (pa.note ?? "") !== (pb.note ?? "")) parts.push("landmark changed");
   if (a.seed !== b.seed) parts.push("lane rerolled");
   if (JSON.stringify(a.pins) !== JSON.stringify(b.pins)) parts.push("pins changed");
   if (a.scenes.join() !== b.scenes.join()) parts.push("buildings changed");

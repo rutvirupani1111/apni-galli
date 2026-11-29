@@ -3,11 +3,16 @@
 // change with If-Match on the draft version. R rerolls the unpinned DNA (flat-pack animation), P pins the focused
 // attribute, Ctrl+K opens the command palette, S stamps the focused cover sold.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { Facade } from "@/components/art/facades";
 import { CoverMotif, KitDefs } from "@/components/art/kit";
 import { dna, DNA_KEYS, DNA_LABELS, newSeed, SCENES, type DnaKey, type SceneSlug } from "@/lib/dna";
 import { triadVars } from "@/lib/palette";
 import { SCENE_META, livePlaceholders, type LaneDoc } from "@/lib/doc";
+import { pinText } from "@/lib/mappin";
+
+// the pin picker brings MapLibre with it, so it loads only when the owner opens it
+const PinPicker = dynamic(() => import("./PinPicker"), { ssr: false });
 
 type Save = "saved" | "saving" | "offline" | "conflict";
 
@@ -76,6 +81,7 @@ export function Editor({ laneId, handle, initial, version: v0, published }: { la
   const [flat, setFlat] = useState(0);
   const [focusItem, setFocusItem] = useState<string | null>(null);
   const [drag, setDrag] = useState<string | null>(null);
+  const [pinOpen, setPinOpen] = useState(false);
   const version = useRef(v0);
   const timer = useRef<number | undefined>(undefined);
   const docRef = useRef(doc);
@@ -170,6 +176,7 @@ export function Editor({ laneId, handle, initial, version: v0, published }: { la
 
   const openPublish = useCallback(async () => {
     window.clearTimeout(timer.current);
+    setPubMsg("");
     await persist();
     const r = await fetch(`/api/studio/${laneId}/publish`);
     if (r.ok) setSheet(await r.json());
@@ -419,6 +426,19 @@ export function Editor({ laneId, handle, initial, version: v0, published }: { la
             <p className="mono text-sm">
               Address: <Editable value={doc.contact.address || "…"} label="Address" onChange={(v) => change((x) => (x.contact.address = v === "…" ? undefined : v))} />
             </p>
+            <div className="mt-2 rounded border border-dashed border-[var(--line)] p-2">
+              {doc.contact.mapPin ? (
+                <p className="mono text-xs">
+                  Dukaan ka pin laga hai: {pinText(doc.contact.mapPin)}
+                  {doc.contact.mapPin.note && <span className="block">Pehchaan: {doc.contact.mapPin.note}</span>}
+                </p>
+              ) : (
+                <p className="mono text-xs text-[var(--sindoor)]">Pin nahi laga: visitors ko sirf mohalla dikhta hai, aapka darwaza nahi.</p>
+              )}
+              <button type="button" className="btn mt-1" onClick={() => setPinOpen(true)}>
+                {doc.contact.mapPin ? "Pin badlo" : "Dukaan ka pin lagao"}
+              </button>
+            </div>
           </div>
         )}
         {doc.scenes.includes("notice") && (
@@ -596,6 +616,22 @@ export function Editor({ laneId, handle, initial, version: v0, published }: { la
             </ul>
           </div>
         </div>
+      )}
+
+      {pinOpen && (
+        <PinPicker
+          initial={doc.contact.mapPin}
+          query={doc.contact.mapQuery || doc.contact.address || doc.city}
+          onClose={() => setPinOpen(false)}
+          onSave={(p) => {
+            change((x) => {
+              if (p) x.contact.mapPin = p;
+              else delete x.contact.mapPin;
+            });
+            setPinOpen(false);
+            setPubMsg(p ? "Pin draft mein laga. Publish karo to visitors ko dikhega." : "Pin hata diya (draft mein). Publish karo to live hoga.");
+          }}
+        />
       )}
 
       {sheet && (

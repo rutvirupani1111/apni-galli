@@ -1,4 +1,11 @@
 {
   "framework": "nextjs",
-  "crons": [{ "path": "/api/cron/tick", "schedule": "30 2 * * *" }]
+  "schedules": {
+    "galli-tick": {
+      "schedule": "*/15 * * * *",
+      "timezone": "Asia/Kolkata",
+      "path": "/api/cron/tick",
+      "requestMethod": "GET"
+    }
+  }
 }

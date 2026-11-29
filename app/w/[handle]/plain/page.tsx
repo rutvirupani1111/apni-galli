@@ -13,6 +13,7 @@ import { demoSid } from "@/lib/demo";
 import { floodOk, visitorGate } from "@/lib/ratelimit";
 import { rand } from "@/lib/crypto";
 import { emailLive } from "@/lib/email";
+import { directionLinks } from "@/lib/mappin";
 
 export const dynamic = "force-dynamic";
 
@@ -332,6 +333,17 @@ export default async function Plain({ params, searchParams }: { params: Promise<
               </li>
             )}
             {doc.contact.address && <li>{doc.contact.address}</li>}
+            {doc.contact.mapPin && (
+              <>
+                {doc.contact.mapPin.note && <li>Landmark: {doc.contact.mapPin.note}</li>}
+                <li>
+                  <a href={directionLinks(doc.contact.mapPin, doc.name).google}>Directions in Google Maps</a>
+                </li>
+                <li>
+                  <a href={directionLinks(doc.contact.mapPin, doc.name).osm}>Open on OpenStreetMap</a>
+                </li>
+              </>
+            )}
           </ul>
         </section>
       )}

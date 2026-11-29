@@ -14,7 +14,7 @@ Live: https://apni-galli.vercel.app · three demo lanes: [Meethi Rasoi](https://
 - **Menu Board**: orders with a daily stock cap per item and pickup day, plus a UPI intent link and QR, so the money goes straight to the owner. One person can take at most 5 of a capped item a day, and an order nobody confirmed or marked paid gives its stock back after 12 hours.
 - **Postbox Corner**: a newsletter with double opt-in, a consent record and one-click unsubscribe.
 - **Noticeboard**: links with click counts, scheduled notes and a Linktree import.
-- **Workshop Loft** and **Rooftop**: the story, contact details, and a map that loads only after a tap.
+- **Workshop Loft** and **Rooftop**: the story and contact details. The owner drags a pin onto their own door once; visitors tap **Raasta dekho** for a map painted in the lane's colours, with the lane's gate as the marker, the owner's landmark line, and one-tap directions in Google Maps or the phone's map app. Nothing map-related loads before that tap.
 - **Plain Lane** (`/w/<handle>/plain`, or `?plain=1` on any building): the same content and every form as plain HTML that works with JavaScript off.
 - **Status page** for every chit, order and booking: read receipts, replies, the चुकता (paid) stamp. Its share button sends a separate read-only link, and erasing a chit takes a typed `MITAO`. A paid or confirmed order keeps the seller's record and only loses the visitor's name, contact and note.
 
@@ -35,6 +35,7 @@ Live: https://apni-galli.vercel.app · three demo lanes: [Meethi Rasoi](https://
 - Tailwind CSS 4 with CSS tokens, five Google fonts through `next/font` (Devanagari included)
 - Neon serverless Postgres in production, PGlite for local runs; raw SQL migrations in `lib/migrations.ts`, applied on first connection
 - zod for every public input; no animation library: motion is CSS `linear()` springs, the Web Animations API and view transitions
+- MapLibre GL JS 6 on OpenFreeMap vector tiles (no key, no account) for the Rooftop map, repainted from the lane's tokens in `lib/mapstyle.ts`; it and its worker (`/map/worker.mjs`, copied from the package at build time) load only after a tap
 
 ## Data and security
 
@@ -53,13 +54,13 @@ Everything runs on free tiers; no card is needed.
 2. **Repo**: fork or clone this repository.
 3. **Hosting**: import it on [Vercel](https://vercel.com) (Hobby) and set the environment variables below. Vercel installs and builds on its servers.
 4. **First visit**: the first request applies the migrations and seeds the three demo lanes.
-5. **Cron**: `vercel.json` schedules `/api/cron/tick` once a day (the Hobby limit). For reminders accurate to about 10 minutes, point a free external scheduler at it with the `CRON_SECRET` bearer.
+5. **Tick**: `vercel.json` declares the `galli-tick` schedule (Vercel Schedules, beta), which calls `/api/cron/tick` every 15 minutes in `Asia/Kolkata`. That is 96 runs a day, about 2,900 of the 5,000 runs a Hobby team gets per billing period, and the budget is shared by every project on the team. Booking reminders arrive between 2 h 30 min and 2 h before the slot (and between 24 h 30 min and 24 h), expired holds clear within about 30 minutes, and the owner's digest comes between 08:00 and about 08:30 their time.
 
 | Variable | Needed | What it does |
 | --- | --- | --- |
 | `DATABASE_URL` | yes | Neon Postgres. Without it the app runs on a local PGlite folder (`.data/galli`). |
 | `TOKEN_HMAC_SECRET` | yes | Signs newsletter and unsubscribe links. Any long random string. |
-| `CRON_SECRET` | yes | Bearer for `/api/cron/tick`. Vercel cron sends it automatically. |
+| `CRON_SECRET` | yes | Bearer for `/api/cron/tick`. Vercel Schedules sends it automatically. |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | optional | Web Push for the Galla. |
 | `RESEND_API_KEY`, `MAIL_FROM` | optional | Sends email through Resend's free tier. Without them every email is kept in `outbox_emails`, shown to the owner in Settings > Daak, and the site never promises an email it cannot send. |
 | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | optional | Cloudflare Turnstile on public forms (free). |
@@ -69,6 +70,7 @@ Locally: `pnpm install` and `pnpm dev` (port 3690) run on PGlite with no setup.
 ## Known limits
 
 - **Email**: without Resend keys nothing is emailed; replies and status live on each visitor's status link.
-- **Cron**: once a day on Vercel Hobby, so booking reminders need an external scheduler to be timely.
+- **Tick**: every 15 minutes, and on Hobby each run can arrive up to 15 minutes late, so reminders are accurate to about half an hour. Vercel Schedules is in beta and its limits may change. A run past the team's 5,000 a period is skipped, not billed.
+- **Map**: tiles come from OpenFreeMap (free, no key, no SLA). If they fail, or the phone has no WebGL2, the Rooftop shows a painted card with the landmark and the same direction buttons.
 - **Payments**: UPI intent only. Apni Galli never holds money, and an order counts as paid only when the owner taps "Paisa mila".
 - **Hosting**: Vercel Hobby is for non-commercial use. Move to a paid or other host before a real seller takes orders.

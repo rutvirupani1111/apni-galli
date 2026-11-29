@@ -11,6 +11,7 @@ import { WEEKDAYS } from "@/lib/time";
 import { queueMail } from "@/lib/email";
 import { signToken } from "@/lib/crypto";
 import { baseUrl } from "@/lib/visitor";
+import { pinText } from "@/lib/mappin";
 
 export const metadata = { title: "Settings", robots: { index: false } };
 
@@ -167,8 +168,9 @@ export default async function Settings({ params, searchParams }: { params: Promi
         const vpa = S(f, "vpa");
         if (vpa && !UPI_RE.test(vpa)) throw new Error("UPI ID aisi: naam@okbank");
         const patch = { whatsapp: S(f, "whatsapp").slice(0, 20) || undefined, phone: S(f, "phone").slice(0, 20) || undefined, email: S(f, "email").slice(0, 160) || undefined, address: S(f, "address").slice(0, 200) || undefined, mapQuery: S(f, "map").slice(0, 120) || undefined };
+        // only the five fields on this form are replaced; the map pin (placed in the editor) and Instagram stay
         await q.query(
-          `update lanes set draft = jsonb_set(jsonb_set(jsonb_set(draft, '{contact}', $2::jsonb), '{upi}', $3::jsonb), '{showRemixes}', to_jsonb($5::boolean)), listed = $4, draft_version = draft_version + 1 where id = $1`,
+          `update lanes set draft = jsonb_set(jsonb_set(jsonb_set(draft, '{contact}', (coalesce(draft->'contact', '{}'::jsonb) - array['whatsapp','phone','email','address','mapQuery']) || $2::jsonb), '{upi}', $3::jsonb), '{showRemixes}', to_jsonb($5::boolean)), listed = $4, draft_version = draft_version + 1 where id = $1`,
           [laneId, JSON.stringify(patch), JSON.stringify({ vpa: vpa || undefined, name: S(f, "upi_name").slice(0, 60) || undefined }), !!f.get("listed"), !!f.get("remixes")],
         );
         return "Saved in draft. Edit tab se Publish karo to live hoga (listing turant).";
@@ -405,9 +407,17 @@ export default async function Settings({ params, searchParams }: { params: Promi
           <label className="text-sm">
             Address <input name="address" defaultValue={lane.draft.contact.address ?? ""} className="input" />
           </label>
-          <label className="text-sm">
-            Map search text <input name="map" defaultValue={lane.draft.contact.mapQuery ?? ""} className="input" placeholder="Paldi, Ahmedabad" />
-          </label>
+          <div className="text-sm">
+            <label>
+              Map search text <input name="map" defaultValue={lane.draft.contact.mapQuery ?? ""} className="input" placeholder="Paldi, Ahmedabad" />
+            </label>
+            <p className="mono mt-1 text-xs">
+              {lane.draft.contact.mapPin ? `Dukaan ka pin laga hai: ${pinText(lane.draft.contact.mapPin)}. ` : "Dukaan ka pin nahi laga: visitors ko sirf mohalla dikhta hai. "}
+              <a className="underline" href={`/studio/${laneId}/edit`}>
+                {lane.draft.contact.mapPin ? "Edit mein Rooftop pe badlo" : "Edit mein Rooftop pe pin lagao"}
+              </a>
+            </p>
+          </div>
           <label className="text-sm">
             UPI ID <input name="vpa" defaultValue={lane.draft.upi.vpa ?? ""} className="input" placeholder="naam@okbank" />
           </label>

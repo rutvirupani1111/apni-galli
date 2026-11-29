@@ -16,9 +16,12 @@ export function sceneOrder(lane: PublicLane): AnyScene[] {
   return ["gate", ...lane.doc.scenes];
 }
 
-export function FacadeFor({ lane, scene, className, label }: { lane: PublicLane; scene: AnyScene; className?: string; label?: string }) {
+export function FacadeFor({ lane, scene, className, label, bare }: { lane: PublicLane; scene: AnyScene; className?: string; label?: string; bare?: boolean }) {
   const d = laneDna(lane);
   const st = computeStatus({ tz: lane.tz, hours: lane.hours, closures: lane.closures }, new Date());
+  const art = <Facade scene={scene} className={className} label={label} ctx={{ dna: d, name: lane.doc.name, hi: lane.doc.nameHi, seed: lane.doc.seed, open: st.open }} />;
+  // bare: a copy of the art (the Rooftop map marker) that must not take part in the walk between buildings
+  if (bare) return art;
   // data-facade: the element a walking door grows into (a view-transition shared element)
   return (
     <div data-facade={scene}>
