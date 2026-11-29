@@ -32,8 +32,12 @@ function bigNumber(lane: PublicLane, s: AnyScene): { n: string; label: string } 
   }
 }
 
+/** Long building names break at a soft hyphen on a narrow cover instead of being cut off: Notice-board, Shop-front, Work-shop. */
+const soft = (n: string) => n.replace(/(Notice)(board)/, "$1\u00ad$2").replace(/(Shop)(front)/, "$1\u00ad$2").replace(/(Work)(shop)/, "$1\u00ad$2");
+
 function Cover({ lane, s, t, live }: { lane: PublicLane; s: AnyScene; t: number; live: React.ReactNode }) {
-  const m = SCENE_META[s];
+  const meta = SCENE_META[s];
+  const m = { ...meta, name: soft(meta.name) };
   const base = "relative flex aspect-[3/4] flex-col overflow-hidden border-2 border-[#1e1b18] text-[#1e1b18]";
   const shadow = { boxShadow: "var(--shadow-paper)" };
   switch (t) {
@@ -41,8 +45,8 @@ function Cover({ lane, s, t, live }: { lane: PublicLane; s: AnyScene; t: number;
       return (
         <div className={base} style={shadow}>
           <div className="flex-1 p-3" style={{ background: "var(--lane-a)", color: "var(--on-lane-a)" }}>
-            <p className="mast text-[2.1rem] leading-[0.9]">{m.name.split(" ")[0]}</p>
-            <p className="mast text-[2.1rem] leading-[0.9] opacity-80">{m.name.split(" ").slice(1).join(" ")}</p>
+            <p className="mast text-[clamp(1.4rem,6.5vw,2.1rem)] leading-[0.9] [overflow-wrap:anywhere]">{m.name.split(" ")[0]}</p>
+            <p className="mast text-[clamp(1.4rem,6.5vw,2.1rem)] leading-[0.9] opacity-80 [overflow-wrap:anywhere]">{m.name.split(" ").slice(1).join(" ")}</p>
             <div className="ml-auto mt-2 h-[52%] w-[58%] rotate-2 border-2 border-[#1e1b18]" style={{ boxShadow: "3px 4px 0 rgba(0,0,0,.25)" }}>
               <Door scene={s} label={m.hi} />
             </div>
@@ -56,16 +60,16 @@ function Cover({ lane, s, t, live }: { lane: PublicLane; s: AnyScene; t: number;
     case 1: // vertical Devanagari spine
       return (
         <div className={`${base} flex-row`} style={{ ...shadow, background: "var(--paper)" }}>
-          <div className="flex w-12 items-center justify-center" style={{ background: "var(--lane-b)", color: "var(--on-lane-b)" }}>
+          <div className="flex w-9 shrink-0 items-center justify-center sm:w-12" style={{ background: "var(--lane-b)", color: "var(--on-lane-b)" }}>
             <span className="sign text-3xl" style={{ writingMode: "vertical-rl" }}>
               {m.hi}
             </span>
           </div>
-          <div className="flex flex-1 flex-col p-3">
+          <div className="flex min-w-0 flex-1 flex-col p-2.5 sm:p-3">
             <div className="h-24 w-20 self-end">
               <Door scene={s} label={m.hi} />
             </div>
-            <p className="mast mt-auto text-2xl leading-none">{m.name}</p>
+            <p className="mast mt-auto text-[clamp(1.15rem,5.2vw,1.5rem)] leading-none [overflow-wrap:anywhere]">{m.name}</p>
             <p className="mono mt-1 text-xs">{live}</p>
           </div>
         </div>
@@ -73,7 +77,7 @@ function Cover({ lane, s, t, live }: { lane: PublicLane; s: AnyScene; t: number;
     case 2: // price-sticker cover
       return (
         <div className={base} style={{ ...shadow, background: "color-mix(in srgb, var(--lane-c) 35%, var(--chalk))" }}>
-          <p className="mast p-3 text-3xl leading-none">{m.name}</p>
+          <p className="mast p-3 text-[clamp(1.35rem,6vw,1.875rem)] leading-none [overflow-wrap:anywhere]">{m.name}</p>
           <div className="mx-3 h-[48%] w-[62%] -rotate-2 border-2 border-[#1e1b18]">
             <Door scene={s} label={m.hi} />
           </div>
@@ -106,7 +110,7 @@ function Cover({ lane, s, t, live }: { lane: PublicLane; s: AnyScene; t: number;
       return (
         <div className={base} style={{ ...shadow, background: "var(--chalk)" }}>
           <p className="mono flex justify-between border-b-2 border-[#1e1b18] px-3 py-1 text-xs uppercase">
-            <span>{m.name}</span>
+            <span className="min-w-0 truncate">{meta.name}</span>
             <span>issue {b.n}</span>
           </p>
           <p className="mast px-3 text-[4rem] leading-none sm:text-[5.5rem]" style={{ color: "var(--lane-a)" }}>
@@ -125,7 +129,7 @@ function Cover({ lane, s, t, live }: { lane: PublicLane; s: AnyScene; t: number;
         <div className="relative aspect-[3/4] p-2" style={{ background: "radial-gradient(circle at 6px 6px, transparent 4px, var(--paper) 4.5px) -6px -6px / 14px 14px" }}>
           <div className="flex h-full flex-col border-2 border-[#1e1b18] p-2 text-[#1e1b18]" style={{ background: "color-mix(in srgb, var(--lane-b) 30%, var(--chalk))" }}>
             <div className="mx-auto h-20 w-16">{SCENE_ICON[s]}</div>
-            <p className="mast text-center text-xl leading-tight">{m.name}</p>
+            <p className="mast text-center text-[clamp(1rem,4.8vw,1.25rem)] leading-tight [overflow-wrap:anywhere]">{m.name}</p>
             <p className="mono mt-auto text-center text-xs">{live}</p>
             <p className="mono text-center text-[0.6rem] uppercase opacity-70">Galli daak · ₹{sceneOrder(lane).indexOf(s) + 1}</p>
           </div>

@@ -855,13 +855,16 @@ kbd, .kbd {
 }
 
 /* the gate on a short laptop screen: the art shrinks so the first CTA row ends above the street plate */
-@media (min-width: 1024px) and (max-height: 820px) {
+@media (min-width: 768px) and (max-height: 820px) {
   .gate-hero {
     padding-top: 1.25rem;
     grid-template-columns: minmax(0, min(460px, calc((100dvh - 200px) * 0.6923))) minmax(0, 1fr);
   }
   .gate-hero-art { max-width: min(460px, calc((100dvh - 200px) * 0.6923)); }
   .gate-hero-copy { justify-content: flex-start; }
+}
+@media (min-width: 768px) and (max-width: 1023px) and (max-height: 820px) {
+  .gate-hero { grid-template-columns: minmax(0, min(300px, calc((100dvh - 200px) * 0.6923))) minmax(0, 1fr); }
 }
 
 /* the shutter on a short screen: a smaller line, and real space between the letterbox, the button and the rail */
@@ -909,3 +912,7 @@ kbd, .kbd {
 @media (max-width: 767px) {
   .seven { mask-image: linear-gradient(90deg, #000 85%, transparent); }
 }
+
+/* the Plain Lane stays plain, but its links and radios are still a finger wide */
+.plain-lane a { display: inline-block; padding-block: 3px; }
+.plain-lane input[type="radio"] { width: 1.25rem; height: 1.25rem; }

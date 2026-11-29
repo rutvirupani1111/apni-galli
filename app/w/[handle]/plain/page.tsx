@@ -117,7 +117,7 @@ export default async function Plain({ params, searchParams }: { params: Promise<
 
   const idem = rand(12);
   return (
-    <main className="mx-auto max-w-2xl px-4 py-8 leading-relaxed">
+    <main className="plain-lane mx-auto max-w-2xl px-4 py-8 leading-relaxed">
       <p>
         <a href={`/w/${handle}`}>Full lane with pictures</a>
       </p>

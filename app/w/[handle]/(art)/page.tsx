@@ -71,8 +71,8 @@ export default async function Gate({ params }: { params: Promise<{ handle: strin
       </noscript>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
 
-      <section className="gate-hero mx-auto grid max-w-6xl gap-6 px-4 pt-5 lg:grid-cols-[minmax(0,460px)_minmax(0,1fr)] lg:gap-12 lg:pt-10">
-        <div className="gate-hero-art relative mx-auto w-full max-w-[460px] lg:sticky lg:top-20 lg:self-start">
+      <section className="gate-hero mx-auto grid max-w-6xl gap-6 px-4 pt-5 md:grid-cols-[minmax(0,300px)_minmax(0,1fr)] md:gap-8 lg:grid-cols-[minmax(0,460px)_minmax(0,1fr)] lg:gap-12 lg:pt-10">
+        <div className="gate-hero-art relative mx-auto w-full max-w-[460px] md:self-start lg:sticky lg:top-20">
           <FacadeFor lane={lane} scene="gate" label={`${doc.name}: the gate of the lane`} />
         </div>
         <div className="gate-hero-copy flex min-w-0 flex-col justify-center">

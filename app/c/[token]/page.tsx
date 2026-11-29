@@ -236,7 +236,7 @@ export default async function ChitStatus({ params, searchParams }: { params: Pro
         ) : (
           <p className="mt-4 rounded border-2 border-[var(--sindoor)] p-2">Owner ne mana kiya{x.decline_reason ? `: ${x.decline_reason}` : "."}</p>
         ))}
-      {x.erased_at && <p className="mt-4 rounded border-2 border-dashed border-[var(--soot)] p-2 text-sm">Aapka naam, contact aur note mita diye gaye. Order ka hisaab owner ke paas rehta hai.</p>}
+      {x.erased_at && !x.shared && <p className="mt-4 rounded border-2 border-dashed border-[var(--soot)] p-2 text-sm">Aapka naam, contact aur note mita diye gaye. Order ka hisaab owner ke paas rehta hai.</p>}
 
       <div className="chit mt-6 px-5 pb-6 pt-7 text-[#1e1b18]">
         {order && (

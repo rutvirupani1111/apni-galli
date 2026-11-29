@@ -234,7 +234,7 @@ export const EXPIRED_PREFIX = "Samay khatam";
 export async function releaseStaleOrders(q: Q, laneId: string | null) {
   const r = await q.query<{ n: number }>(
     `with x as (
-       select c.id, c.lines, c.pickup_day from chits c join lanes l on l.id = c.lane_id
+       select c.id, c.lines, c.pickup_day, l.is_demo from chits c join lanes l on l.id = c.lane_id
         where c.kind = 'order' and c.status in ('new','read','replied') and c.paid_marked_at is null
           and c.created_at < now() - case when l.is_demo then make_interval(hours => $2) else make_interval(hours => $3) end
           and ($1::uuid is null or c.lane_id = $1)
@@ -246,10 +246,16 @@ export async function releaseStaleOrders(q: Q, laneId: string | null) {
         where st.item_id = agg.item_id and st.day = agg.day
         returning 1
      ), closed as (
-       update chits c set status = 'declined', decline_reason = $4, updated_at = now() from x where c.id = x.id returning 1
+       update chits c set status = 'declined', decline_reason = case when x.is_demo then $5 else $4 end, updated_at = now() from x where c.id = x.id returning 1
      )
      select (select count(*)::int from closed) as n`,
-    [laneId, UNPAID_HOURS.demo, UNPAID_HOURS.real, `${EXPIRED_PREFIX}: ${UNPAID_HOURS.real} ghante mein pakka nahi hua, stock wapas gaya`],
+    [
+      laneId,
+      UNPAID_HOURS.demo,
+      UNPAID_HOURS.real,
+      `${EXPIRED_PREFIX}: ${UNPAID_HOURS.real} ghante mein pakka nahi hua, stock wapas gaya`,
+      `${EXPIRED_PREFIX}: ${UNPAID_HOURS.demo} ghante mein pakka nahi hua, stock wapas gaya`,
+    ],
   );
   return r[0]?.n ?? 0;
 }
