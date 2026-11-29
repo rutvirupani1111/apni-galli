@@ -44,14 +44,14 @@ function Cover({ lane, s, t, live }: { lane: PublicLane; s: AnyScene; t: number;
     case 0: // split masthead
       return (
         <div className={base} style={shadow}>
-          <div className="flex-1 p-3" style={{ background: "var(--lane-a)", color: "var(--on-lane-a)" }}>
+          <div className="min-h-0 flex-1 overflow-hidden p-3" style={{ background: "var(--lane-a)", color: "var(--on-lane-a)" }}>
             <p className="mast text-[clamp(1.4rem,6.5vw,2.1rem)] leading-[0.9] [overflow-wrap:anywhere]">{m.name.split(" ")[0]}</p>
             <p className="mast text-[clamp(1.4rem,6.5vw,2.1rem)] leading-[0.9] opacity-80 [overflow-wrap:anywhere]">{m.name.split(" ").slice(1).join(" ")}</p>
             <div className="ml-auto mt-2 h-[52%] w-[58%] rotate-2 border-2 border-[#1e1b18]" style={{ boxShadow: "3px 4px 0 rgba(0,0,0,.25)" }}>
               <Door scene={s} label={m.hi} />
             </div>
           </div>
-          <div className="bg-[var(--paper)] p-3">
+          <div className="shrink-0 bg-[var(--paper)] p-2.5 sm:p-3">
             <p className="mono text-xs uppercase">{lane.doc.name}</p>
             <p className="sign text-lg">{live}</p>
           </div>

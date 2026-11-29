@@ -915,4 +915,4 @@ kbd, .kbd {
 
 /* the Plain Lane stays plain, but its links and radios are still a finger wide */
 .plain-lane a { display: inline-block; padding-block: 3px; }
-.plain-lane input[type="radio"] { width: 1.25rem; height: 1.25rem; }
+.plain-lane input[type="radio"] { width: 1.5rem; height: 1.5rem; }
