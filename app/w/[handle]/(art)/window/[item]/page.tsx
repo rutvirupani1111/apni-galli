@@ -7,6 +7,10 @@ import { ChitForm } from "@/components/lane/ChitForm";
 import { CoverMotif } from "@/components/lane/server";
 
 export const revalidate = 300;
+// nothing is built ahead; each lane page is rendered on its first visit and then served from the CDN
+export async function generateStaticParams() {
+  return [];
+}
 
 export async function generateMetadata({ params }: { params: Promise<{ handle: string; item: string }> }): Promise<Metadata> {
   const { handle, item } = await params;
@@ -26,15 +30,15 @@ export default async function ItemPage({ params }: { params: Promise<{ handle: s
   return (
     <SceneRoot scene="window">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
-      <article className="mx-auto grid max-w-5xl gap-8 px-4 pt-6 md:grid-cols-[1fr_1fr]">
-        <div className="relative aspect-[3/4] border-2 border-[#1e1b18]" style={{ background: "var(--lane-c)", boxShadow: "var(--shadow-paper)" }}>
+      <article className="mx-auto grid max-w-5xl gap-8 px-4 pt-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:items-start">
+        <div className="relative aspect-[3/4] w-full min-w-0 self-start border-2 border-[#1e1b18] md:sticky md:top-24" style={{ background: "var(--lane-c)", boxShadow: "var(--shadow-paper)" }}>
           <svg viewBox="0 0 200 260" className="absolute inset-0 h-full w-full" aria-hidden="true">
             <CoverMotif motif={it.motif} seed={lane.doc.seed} />
           </svg>
           {it.stamp && <span className="stamp stamp-in absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-4xl">{it.stamp === "sold" ? "SOLD" : "BOOKED OUT"}</span>}
         </div>
-        <div>
-          <WalkLink href={`/w/${handle}/window`} className="mono underline">
+        <div className="min-w-0">
+          <WalkLink href={`/w/${handle}/window`} className="tap mono underline">
             ← Khidki pe wapas
           </WalkLink>
           <h1 className="mast t-mast mt-3 outline-none">{it.title}</h1>

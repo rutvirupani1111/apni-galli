@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { createOrder, HttpError } from "@/lib/visitor";
 import { body, honeypot, json, route } from "@/lib/http";
-import { clientIp, turnstileOk, visitorWriteAllowed } from "@/lib/ratelimit";
+import { clientIp, floodOk, laneBusyAlert, turnstileOk, visitorGate } from "@/lib/ratelimit";
 import { withSystem } from "@/lib/db";
 import { demoSid } from "@/lib/demo";
 import { orderCode, upiLink, UPI_RE } from "@/lib/money";
@@ -20,15 +20,21 @@ const B = z.object({
 
 export const POST = route(async (req: Request, { params }: { params: Promise<{ handle: string }> }) => {
   const { handle } = await params;
+  if (!(await floodOk(req))) throw new HttpError(429, "rate", "Bahut zyada koshish. Thodi der baad try karo.");
   const b = await body(req, B);
   honeypot(b);
   const lane = (await withSystem((q) => q.query<{ id: string; is_demo: boolean; doc: LaneDoc }>("select l.id, l.is_demo, v.doc from lanes l join lane_versions v on v.id = l.published_version_id where l.handle = $1", [handle])))[0];
   if (!lane) throw new HttpError(404, "no_lane", "Yeh galli nahi mili");
   if (!(await turnstileOk(b.turnstile, clientIp(req)))) throw new HttpError(403, "turnstile", "Bot check fail hua");
-  if (!(await visitorWriteAllowed(req, lane.id, "order"))) throw new HttpError(429, "rate", "Bahut zyada orders. Thodi der baad try karo.");
   const merged = new Map<string, number>();
   for (const l of b.lines) merged.set(l.item_id, (merged.get(l.item_id) ?? 0) + l.qty);
-  const r = await createOrder(handle, { ...b, lines: [...merged].map(([item_id, qty]) => ({ item_id, qty })), demoSid: lane.is_demo ? await demoSid(true) : null });
+  let r: Awaited<ReturnType<typeof createOrder>>;
+  try {
+    r = await createOrder(handle, { ...b, lines: [...merged].map(([item_id, qty]) => ({ item_id, qty })), demoSid: lane.is_demo ? await demoSid(true) : null }, visitorGate(req, lane, "order"));
+  } catch (e) {
+    await laneBusyAlert(e, lane.id, "order");
+    throw e;
+  }
   const code = orderCode(r.publicToken);
   const vpa = lane.doc.upi.vpa;
   const upi = vpa && UPI_RE.test(vpa) && r.total > 0 ? upiLink({ vpa, name: lane.doc.upi.name || lane.doc.name, paise: r.total, note: `Order ${code}` }) : null;

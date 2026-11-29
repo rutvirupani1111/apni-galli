@@ -40,7 +40,7 @@ export default async function Home() {
     <main style={triadVars(me.palette) as React.CSSProperties} className="overflow-x-clip">
       <KitDefs awning={18} />
       <header className="relative" style={{ background: "linear-gradient(var(--sky-1), var(--sky-2))" }}>
-        <svg viewBox="0 0 1200 80" preserveAspectRatio="none" className="absolute inset-x-0 top-0 h-16 w-full" aria-hidden="true">
+        <svg viewBox="0 0 1200 80" preserveAspectRatio="none" className="toran-swing absolute inset-x-0 top-0 h-16 w-full" aria-hidden="true">
           <Toran x={-10} y={-4} w={1220} sag={40} count={44} seed={11} />
         </svg>
         <nav className="relative z-10 mx-auto flex max-w-6xl items-center justify-end gap-2 px-4 pt-16">
@@ -76,7 +76,7 @@ export default async function Home() {
               <rect x="20" y="40" width="320" height="260" fill="url(#k-tinwall)" />
               <rect x="14" y="34" width="332" height="10" fill="#2a2420" />
               <rect x="50" y="110" width="260" height="190" fill="url(#k-glow)" />
-              <g className="transition-transform duration-500 group-hover:-translate-y-16" style={{ transitionTimingFunction: "var(--ease-toran)" }}>
+              <g className="banao-shutter transition-transform duration-500 group-hover:-translate-y-16" style={{ transitionTimingFunction: "var(--ease-toran)" }}>
                 <ShutterBody x={50} y={110} w={260} h={190} slot={false} />
                 <text x="180" y="210" textAnchor="middle" style={{ fontFamily: "var(--f-sign)", fontSize: 40, fill: "#1e1b18" }}>
                   Banao
@@ -102,7 +102,7 @@ export default async function Home() {
             if (!l) return null;
             const d = dna(l.doc.seed, l.doc.pins);
             return (
-              <li key={dm.handle} style={{ ...(triadVars(d.palette) as React.CSSProperties), marginTop: i === 1 ? 40 : 0 }}>
+              <li key={dm.handle} className="demo-shop" style={{ ...(triadVars(d.palette) as React.CSSProperties), animationDelay: `${i * 90}ms` }}>
                 <a href={`/w/${dm.handle}`} className="group block">
                   <div className="transition-transform duration-300 group-hover:-translate-y-1">
                     <Facade scene="gate" ctx={{ dna: d, name: l.doc.name, hi: l.doc.nameHi, seed: l.doc.seed }} />
@@ -127,9 +127,12 @@ export default async function Home() {
           <h2 id="street" className="mast text-4xl">
             Seven buildings, pick four or more
           </h2>
-          <ol className="no-scrollbar mt-6 flex snap-x gap-0 overflow-x-auto pb-2" data-noswipe>
+          <p className="mono mt-2 text-xs md:hidden" aria-hidden="true">
+            Saat makaan · aur dekhne ke liye sarkao →
+          </p>
+          <ol className="seven no-scrollbar mt-4 flex snap-x gap-0 overflow-x-auto pb-2 md:grid md:grid-cols-4 md:gap-y-8 md:overflow-visible lg:grid-cols-7" data-noswipe>
             {SCENES.map((s, i) => (
-              <li key={s} className="w-64 shrink-0 snap-start border-l-2 border-dashed border-[#1e1b18]/40 px-4 first:border-l-0">
+              <li key={s} className="w-64 shrink-0 snap-start border-l-2 border-dashed border-[#1e1b18]/40 px-4 first:border-l-0 md:w-auto md:min-w-0 md:[&:nth-child(4n+1)]:border-l-0 lg:[&:nth-child(4n+1):not(:first-child)]:border-l-2 lg:px-3">
                 <span className="mono text-xs">{String(i + 1).padStart(2, "0")}</span>
                 <div className="my-2 h-8 w-10">{SCENE_ICON[s]}</div>
                 <p className="sign text-xl">
@@ -145,15 +148,16 @@ export default async function Home() {
       <section className="mx-auto grid max-w-6xl gap-8 px-4 py-14 md:grid-cols-[1fr_1.4fr]">
         <div>
           <h2 className="sign text-3xl">The Galla</h2>
-          <p className="mt-2">One front desk for every chit, booking, order and subscriber. J and K to move, R to reply, B to confirm, P for &quot;Paisa mila&quot;, U to undo. On a phone, swipe a chit right to confirm or left to archive.</p>
+          <p className="mt-2 text-lg">Har chit, booking, order aur subscriber ek jagah. Ek tap mein jawab do, slot pakka karo, ya &quot;Paisa mila&quot; dabao. Phone pe chit ko daayen sarkao to pakka, baayen to archive. Galti ho jaye to undo.</p>
           <p className="mt-3 text-sm text-[var(--muted)]">A payment is marked paid only when you say the money arrived. The visitor&apos;s chit then gets its चुकता stamp.</p>
+          <p className="mono mt-3 text-xs text-[var(--muted)]">Keyboard pe kaam karte ho? J, K, R, B, P aur U shortcuts bhi hain.</p>
         </div>
         <div className="chit px-5 pb-5 pt-6">
           <p className="mono text-xs text-[#4a4038]">ORDER AG-7F3K · PICKUP SAT</p>
           <p className="sign text-2xl text-[#1e1b18]">2 × Kaju katli box</p>
           <p className="mono text-[#1e1b18]">₹960 · Payment ki pushti baaki</p>
           <div className="mt-3 flex flex-wrap gap-2">
-            {["J / K", "R reply", "B pakka", "P paisa mila", "U undo"].map((k) => (
+            {["Jawab", "Pakka", "Paisa mila", "Undo"].map((k) => (
               <span key={k} className="mono rounded border border-[#1e1b18] px-2 py-1 text-xs text-[#1e1b18]">
                 {k}
               </span>
@@ -166,10 +170,10 @@ export default async function Home() {
         <div className="tin flex flex-wrap items-center justify-between gap-3 rounded-md p-4">
           <p className="sign text-xl">Apni Galli banao</p>
           <p className="text-sm">
-            <a className="underline" href="/how-fast">
-              How fast
+            <a className="tap underline" href="/privacy">
+              Privacy
             </a>{" "}
-            · <a className="underline" href="/privacy">Privacy</a> · <a className="underline" href="/galli">Galli wall</a>
+            · <a className="tap underline" href="/galli">Galli wall</a>
           </p>
         </div>
       </footer>

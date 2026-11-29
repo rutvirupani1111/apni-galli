@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { createHold, HttpError } from "@/lib/visitor";
 import { body, honeypot, json, route } from "@/lib/http";
-import { clientIp, turnstileOk, visitorWriteAllowed } from "@/lib/ratelimit";
+import { clientIp, floodOk, laneBusyAlert, turnstileOk, visitorGate } from "@/lib/ratelimit";
 import { withSystem } from "@/lib/db";
 import { demoSid } from "@/lib/demo";
 
@@ -15,13 +15,18 @@ async function laneOf(handle: string) {
 
 export const POST = route(async (req: Request, { params }: { params: Promise<{ handle: string }> }) => {
   const { handle } = await params;
+  if (!(await floodOk(req))) throw new HttpError(429, "rate", "Bahut zyada koshish. Thodi der baad try karo.");
   const b = await body(req, B);
   honeypot(b);
   const lane = await laneOf(handle);
   if (!(await turnstileOk(b.turnstile, clientIp(req)))) throw new HttpError(403, "turnstile", "Bot check fail hua");
-  if (!(await visitorWriteAllowed(req, lane.id, "hold"))) throw new HttpError(429, "rate", "Bahut zyada koshish. Thodi der baad try karo.");
   const sid = lane.is_demo ? await demoSid(true) : null;
-  return json(await createHold(handle, b.service, b.start, sid), 201);
+  try {
+    return json(await createHold(handle, b.service, b.start, sid, visitorGate(req, lane, "hold")), 201);
+  } catch (e) {
+    await laneBusyAlert(e, lane.id, "hold");
+    throw e;
+  }
 });
 
 // "Token wapas": the visitor releases their own hold early.

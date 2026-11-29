@@ -10,8 +10,9 @@ import { rupees } from "@/lib/money";
 import { addDays, localDate, fmtInTz } from "@/lib/time";
 import { confirmHold, createEnquiry, createHold, createOrder, pickupDays, slotsFor, subscribe, HttpError } from "@/lib/visitor";
 import { demoSid } from "@/lib/demo";
-import { visitorWriteAllowed } from "@/lib/ratelimit";
+import { floodOk, visitorGate } from "@/lib/ratelimit";
 import { rand } from "@/lib/crypto";
+import { emailLive } from "@/lib/email";
 
 export const dynamic = "force-dynamic";
 
@@ -21,10 +22,12 @@ export async function generateMetadata({ params }: { params: Promise<{ handle: s
   return lane ? { title: `${lane.doc.name} (plain)`, description: lane.doc.tagline } : {};
 }
 
-async function guard(handle: string, laneId: string, route: string) {
+/** The same limits as the API routes: a flood check now, and the per-IP, per-sender and lane budgets inside the write, after validation. */
+async function guard(handle: string, lane: { id: string; isDemo: boolean }, route: string) {
   const h = await headers();
   const req = new Request("http://x", { headers: { "x-forwarded-for": h.get("x-forwarded-for") ?? "" } });
-  if (!(await visitorWriteAllowed(req, laneId, route))) redirect(`/w/${handle}/plain?err=${encodeURIComponent("Bahut zyada koshish. 10 minute baad try karo.")}`);
+  if (!(await floodOk(req))) redirect(`/w/${handle}/plain?err=${encodeURIComponent("Bahut zyada koshish. 10 minute baad try karo.")}`);
+  return visitorGate(req, { id: lane.id, is_demo: lane.isDemo }, route);
 }
 const s = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
 
@@ -46,12 +49,12 @@ export default async function Plain({ params, searchParams }: { params: Promise<
     if (s(f, "website")) redirect(`/w/${handle}/plain`);
     const l = await loadPublicLane(handle);
     if (!l) notFound();
-    await guard(handle, l.id, "enquiry");
+    const gate = await guard(handle, l, "enquiry");
     const fields: Record<string, string> = {};
     for (const fl of l.doc.chitFields) fields[fl.key] = s(f, `f_${fl.key}`);
     let token = "";
     try {
-      token = (await createEnquiry(handle, { scene: "plain", fields, idem: s(f, "idem") || rand(12), demoSid: l.isDemo ? await demoSid(true) : null })).publicToken;
+      token = (await createEnquiry(handle, { scene: "plain", fields, idem: s(f, "idem") || rand(12), demoSid: l.isDemo ? await demoSid(true) : null }, gate)).publicToken;
     } catch (e) {
       redirect(`/w/${handle}/plain?err=${encodeURIComponent(e instanceof HttpError ? e.message : "Chit nahi gayi")}#chit`);
     }
@@ -63,12 +66,12 @@ export default async function Plain({ params, searchParams }: { params: Promise<
     if (s(f, "website")) redirect(`/w/${handle}/plain`);
     const l = await loadPublicLane(handle);
     if (!l) notFound();
-    await guard(handle, l.id, "order");
+    const gate = await guard(handle, l, "order");
     const lines = l.menu.map((m) => ({ item_id: m.id, qty: Math.max(0, Math.min(50, Number(s(f, `q_${m.id}`)) || 0)) })).filter((x) => x.qty > 0);
     let token = "";
     try {
       if (!lines.length) throw new HttpError(400, "empty", "Kuch to chuno");
-      token = (await createOrder(handle, { lines, pickupDay: s(f, "day"), name: s(f, "name"), contact: s(f, "contact"), note: s(f, "note"), idem: s(f, "idem") || rand(12), demoSid: l.isDemo ? await demoSid(true) : null })).publicToken;
+      token = (await createOrder(handle, { lines, pickupDay: s(f, "day"), name: s(f, "name"), contact: s(f, "contact"), note: s(f, "note"), idem: s(f, "idem") || rand(12), demoSid: l.isDemo ? await demoSid(true) : null }, gate)).publicToken;
     } catch (e) {
       redirect(`/w/${handle}/plain?err=${encodeURIComponent(e instanceof HttpError ? e.message : "Order nahi gaya")}#menu`);
     }
@@ -80,14 +83,15 @@ export default async function Plain({ params, searchParams }: { params: Promise<
     if (s(f, "website")) redirect(`/w/${handle}/plain`);
     const l = await loadPublicLane(handle);
     if (!l) notFound();
-    await guard(handle, l.id, "hold");
+    const gate = await guard(handle, l, "hold");
+    const bookGate = await guard(handle, l, "book");
     let token = "";
     try {
       const name = s(f, "name");
       const contact = s(f, "contact");
       if (name.length < 2 || contact.length < 5) throw new HttpError(400, "missing", "Naam aur contact likho");
-      const h = await createHold(handle, s(f, "service"), s(f, "start"), l.isDemo ? await demoSid(true) : null);
-      token = (await confirmHold(handle, { holdToken: h.holdToken, name, contact, note: s(f, "note") })).publicToken;
+      const h = await createHold(handle, s(f, "service"), s(f, "start"), l.isDemo ? await demoSid(true) : null, gate);
+      token = (await confirmHold(handle, { holdToken: h.holdToken, name, contact, note: s(f, "note") }, bookGate)).publicToken;
     } catch (e) {
       redirect(`/w/${handle}/plain?service=${s(f, "service")}&date=${s(f, "date")}&err=${encodeURIComponent(e instanceof HttpError ? e.message : "Booking nahi hui")}#counter`);
     }
@@ -98,13 +102,13 @@ export default async function Plain({ params, searchParams }: { params: Promise<
     "use server";
     const l = await loadPublicLane(handle);
     if (!l) notFound();
-    await guard(handle, l.id, "subscribe");
+    const gate = await guard(handle, l, "subscribe");
     const email = s(f, "email");
     let url: string | null = null;
     try {
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) throw new HttpError(400, "bad", "Email sahi nahi");
       const h = await headers();
-      url = (await subscribe(handle, email, h.get("x-forwarded-for") ?? "local", l.isDemo ? await demoSid(true) : null)).confirmUrl;
+      url = (await subscribe(handle, email, h.get("x-forwarded-for") ?? "local", l.isDemo ? await demoSid(true) : null, gate)).confirmUrl;
     } catch (e) {
       redirect(`/w/${handle}/plain?err=${encodeURIComponent(e instanceof HttpError ? e.message : "Nahi hua")}#postbox`);
     }
@@ -261,11 +265,14 @@ export default async function Plain({ params, searchParams }: { params: Promise<
           <p>{doc.postbox.pitch}</p>
           {sp.subscribed ? (
             <p role="status">
-              Almost done: open the confirmation email.{" "}
-              {sp.confirm && (
+              {sp.confirm ? (
                 <>
                   Demo lane, so no email was sent: <a href={sp.confirm}>confirm here</a>.
                 </>
+              ) : emailLive() ? (
+                "Almost done: open the confirmation email."
+              ) : (
+                "Your address is saved as pending. Email is not switched on for this shop yet, so no confirmation was sent and no postcards arrive until it is."
               )}
             </p>
           ) : (

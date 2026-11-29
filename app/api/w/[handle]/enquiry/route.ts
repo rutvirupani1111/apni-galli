@@ -1,6 +1,6 @@
 import { createEnquiry, HttpError } from "@/lib/visitor";
 import { json, route } from "@/lib/http";
-import { clientIp, turnstileOk, visitorWriteAllowed } from "@/lib/ratelimit";
+import { clientIp, floodOk, laneBusyAlert, turnstileOk, visitorGate } from "@/lib/ratelimit";
 import { withSystem } from "@/lib/db";
 import { demoSid } from "@/lib/demo";
 
@@ -15,6 +15,7 @@ function sniff(b: Buffer): string | null {
 // Multipart: scene, idem, fields (JSON), optional file (1 MB, type checked by magic bytes, not the extension).
 export const POST = route(async (req: Request, { params }: { params: Promise<{ handle: string }> }) => {
   const { handle } = await params;
+  if (!(await floodOk(req))) throw new HttpError(429, "rate", "Bahut zyada koshish. Thodi der baad try karo.");
   let fd: FormData;
   try {
     fd = await req.formData();
@@ -35,7 +36,6 @@ export const POST = route(async (req: Request, { params }: { params: Promise<{ h
   const lane = (await withSystem((q) => q.query<{ id: string; is_demo: boolean }>("select id, is_demo from lanes where handle = $1", [handle])))[0];
   if (!lane) throw new HttpError(404, "no_lane", "Yeh galli nahi mili");
   if (!(await turnstileOk(String(fd.get("turnstile") ?? "") || undefined, clientIp(req)))) throw new HttpError(403, "turnstile", "Bot check fail hua");
-  if (!(await visitorWriteAllowed(req, lane.id, "enquiry"))) throw new HttpError(429, "rate", "Bahut saari chits. 10 minute baad try karo.");
   let file: { data: Buffer; mime: string } | null = null;
   const f = fd.get("file");
   if (f && typeof f !== "string" && f.size > 0) {
@@ -45,6 +45,12 @@ export const POST = route(async (req: Request, { params }: { params: Promise<{ h
     if (!mime) throw new HttpError(415, "type", "Sirf JPG, PNG, WebP ya PDF", { field: "file" });
     file = { data, mime };
   }
-  const r = await createEnquiry(handle, { scene, fields, idem, demoSid: lane.is_demo ? await demoSid(true) : null, file });
+  let r: Awaited<ReturnType<typeof createEnquiry>>;
+  try {
+    r = await createEnquiry(handle, { scene, fields, idem, demoSid: lane.is_demo ? await demoSid(true) : null, file }, visitorGate(req, lane, "enquiry"));
+  } catch (e) {
+    await laneBusyAlert(e, lane.id, "enquiry");
+    throw e;
+  }
   return json({ token: r.publicToken }, r.replay ? 200 : 201);
 });

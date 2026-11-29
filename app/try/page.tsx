@@ -21,7 +21,7 @@ export default async function Try({ searchParams }: { searchParams: Promise<Reco
         <a href="/" className="sign inline-flex min-h-11 items-center rounded border-2 border-[#1e1b18] bg-[var(--rani)] px-3 py-1 text-xl text-[#fff4e0]" style={{ boxShadow: "var(--shadow-paper-sm)" }}>
           Apni Galli
         </a>
-        <span className="mono text-xs text-[var(--muted)]">{me ? me.email : <a href="/login?next=/try" className="underline">Login</a>}</span>
+        <span className="mono text-xs text-[var(--muted)]">{me ? me.email : <a href="/login?next=/try" className="tap underline">Login</a>}</span>
       </header>
       <PehlaKadam loggedIn={!!me} remix={remix} />
     </main>

@@ -156,7 +156,7 @@ export function Shutter({ sign, toran, initialLine, initialOpen, asof, chit, nam
             </p>
             <p
               key={line}
-              className="sign mt-3 max-w-[18ch] text-[clamp(2rem,8.5vw,4.4rem)] leading-[1.02] text-[#1e1b18] [text-shadow:0_2px_0_rgba(255,244,224,.6)]"
+              className="shutter-line sign mt-3 max-w-[18ch] text-[clamp(2rem,8.5vw,4.4rem)] leading-[1.02] text-[#1e1b18] [text-shadow:0_2px_0_rgba(255,244,224,.6)]"
               aria-live="polite"
               style={{ animation: line !== initialLine ? "fade-in 150ms ease-out both" : undefined }}
             >
@@ -164,7 +164,7 @@ export function Shutter({ sign, toran, initialLine, initialOpen, asof, chit, nam
             </p>
 
             {/* the letterbox: its slot IS the enquiry chit */}
-            <div className="relative mt-[4vh] w-full max-w-md">
+            <div className="shutter-slot relative mt-[4vh] w-full max-w-md">
               {!slotOpen ? (
                 <button type="button" onClick={() => setSlotOpen(true)} className="group mx-auto flex min-h-11 w-56 flex-col items-center" aria-expanded="false">
                   <span className="block h-3 w-full rounded-full border-2 border-[#1e1b18] bg-[#1e1b18]" />
@@ -181,7 +181,7 @@ export function Shutter({ sign, toran, initialLine, initialOpen, asof, chit, nam
             </div>
 
             {!slotOpen && (
-              <div className="mt-auto mb-[7vh] flex flex-col items-center">
+              <div className="shutter-lift mt-auto mb-[max(7vh,52px)] flex flex-col items-center pt-3">
                 <button ref={btnRef} type="button" onClick={open} className="cta" style={{ background: "#1e1b18", color: "var(--haldi)" }}>
                   Shutter uthao
                   <svg viewBox="0 0 20 20" className="size-4" aria-hidden="true">
@@ -194,7 +194,7 @@ export function Shutter({ sign, toran, initialLine, initialOpen, asof, chit, nam
           </div>
           {/* bottom rail with padlock hasp: the lock hangs on it only while the shop is shut */}
           <div className="absolute inset-x-0 bottom-0 h-4 border-t-2 border-[#1e1b18]" style={{ background: "color-mix(in srgb, var(--tin) 45%, #1e1b18)" }}>
-            <svg viewBox="0 0 44 34" className={`absolute bottom-1 left-1/2 h-[34px] w-11 -translate-x-1/2 ${slotOpen ? "hidden" : ""}`} aria-hidden="true">
+            <svg viewBox="0 0 44 34" className={`shutter-hasp absolute bottom-1 left-1/2 h-[34px] w-11 -translate-x-1/2 ${slotOpen ? "hidden" : ""}`} aria-hidden="true">
               <rect x="6" y="4" width="32" height="12" rx="2" fill="color-mix(in srgb, var(--tin) 70%, #1e1b18)" stroke="#1e1b18" strokeWidth="1.5" />
               <circle cx="11" cy="10" r="1.6" fill="#1e1b18" />
               <circle cx="33" cy="10" r="1.6" fill="#1e1b18" />

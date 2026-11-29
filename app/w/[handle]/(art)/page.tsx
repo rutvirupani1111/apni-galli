@@ -11,6 +11,10 @@ import { CtaBeacon } from "@/components/lane/bits";
 import { Door, FacadeFor, SignSvg, ToranSvg, coverLine } from "@/components/lane/server";
 
 export const revalidate = 300;
+// nothing is built ahead; each lane page is rendered on its first visit and then served from the CDN
+export async function generateStaticParams() {
+  return [];
+}
 
 export async function generateMetadata({ params }: { params: Promise<{ handle: string }> }): Promise<Metadata> {
   const { handle } = await params;
@@ -67,11 +71,11 @@ export default async function Gate({ params }: { params: Promise<{ handle: strin
       </noscript>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
 
-      <section className="mx-auto grid max-w-6xl gap-6 px-4 pt-5 lg:grid-cols-[minmax(0,460px)_1fr] lg:gap-12 lg:pt-10">
-        <div className="relative mx-auto w-full max-w-[460px] lg:sticky lg:top-20 lg:self-start">
+      <section className="gate-hero mx-auto grid max-w-6xl gap-6 px-4 pt-5 lg:grid-cols-[minmax(0,460px)_minmax(0,1fr)] lg:gap-12 lg:pt-10">
+        <div className="gate-hero-art relative mx-auto w-full max-w-[460px] lg:sticky lg:top-20 lg:self-start">
           <FacadeFor lane={lane} scene="gate" label={`${doc.name}: the gate of the lane`} />
         </div>
-        <div className="flex flex-col justify-center">
+        <div className="gate-hero-copy flex min-w-0 flex-col justify-center">
           <p className="mono uppercase text-[var(--muted)]">
             {doc.city ? `${doc.city} · ` : ""}
             {TRADES[lane.trade]?.label ?? lane.trade}

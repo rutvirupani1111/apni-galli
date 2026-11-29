@@ -377,7 +377,7 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
           if (it && it.type !== "subscriber") setDeclineFor(it);
           return;
         case "p":
-          if (it?.type === "chit") act(it, "paid");
+          if (it?.type === "chit" && it.data.kind === "order") act(it, "paid");
           return;
         case "a":
           if (it) act(it, "archive");
@@ -570,7 +570,7 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
           <a className="btn justify-start" href={`/api/galla/${desk}/export.csv?${qs}`}>
             CSV export
           </a>
-          <button type="button" className="btn justify-between" onClick={() => setHelp(true)}>
+          <button type="button" className="kbd-only btn justify-between" onClick={() => setHelp(true)}>
             Shortcuts <kbd>?</kbd>
           </button>
           {!demo && <PushToggle laneId={desk} />}
@@ -865,7 +865,8 @@ function Row({ it, i, active, selected, shake, onClick, onPrimary, onArchive }: 
                   onArchive();
                 }}
               >
-                A
+                <svg viewBox="0 0 20 20" className="size-4" aria-hidden="true"><path d="M3 5h14v3H3zM4.5 8h11v8h-11z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" /><path d="M8 11h4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
+                <span className="text-[0.7rem]">Archive</span>
               </button>
             )}
           </div>
@@ -929,7 +930,7 @@ function Detail({ it, desk, reply, setReply, replyRef, onAct, sendReply }: { it:
             </ul>
           )}
           <label className="lbl" htmlFor="g-reply">
-            Jawab (R, Ctrl+Enter bhejo)
+            Jawab <span className="kbd-hint">(R, Ctrl+Enter bhejo)</span>
           </label>
           <textarea
             id="g-reply"
@@ -949,18 +950,27 @@ function Detail({ it, desk, reply, setReply, replyRef, onAct, sendReply }: { it:
             <button className="cta" onClick={sendReply} disabled={!reply.trim()}>
               Jawab bhejo
             </button>
-            {d.kind === "order" && it.status !== "confirmed" && <button className="btn" onClick={() => onAct("confirm")}>Pakka (B)</button>}
-            <button className="btn" onClick={() => onAct("paid")} disabled={!!d.paid_at}>
-              Paisa mila (P)
-            </button>
-            <button className="btn" onClick={() => onAct("done")}>
-              Ho gaya
-            </button>
+            {d.kind === "order" && it.status !== "confirmed" && (
+              <button className="btn" onClick={() => onAct("confirm")}>
+                Pakka <span className="kbd-hint">(B)</span>
+              </button>
+            )}
+            {/* payment and "ho gaya" belong to orders; a question has neither */}
+            {d.kind === "order" && (
+              <>
+                <button className="btn" onClick={() => onAct("paid")} disabled={!!d.paid_at}>
+                  Paisa mila <span className="kbd-hint">(P)</span>
+                </button>
+                <button className="btn" onClick={() => onAct("done")}>
+                  Ho gaya
+                </button>
+              </>
+            )}
             <button className="btn" onClick={() => onAct("decline")}>
-              Mana (D)
+              Mana <span className="kbd-hint">(D)</span>
             </button>
             <button className="btn" onClick={() => onAct("archive")}>
-              Archive (A)
+              Archive <span className="kbd-hint">(A)</span>
             </button>
             <button className="btn" onClick={() => onAct("block")}>
               Sender block
@@ -984,12 +994,12 @@ function Detail({ it, desk, reply, setReply, replyRef, onAct, sendReply }: { it:
           <div className="mt-3 flex flex-wrap gap-2">
             {it.status === "pending" && (
               <button className="cta" onClick={() => onAct("confirm")}>
-                Pakka karo (B)
+                Pakka karo <span className="kbd-hint">(B)</span>
               </button>
             )}
             {["pending", "confirmed"].includes(it.status) && (
               <button className="btn" onClick={() => onAct("decline")}>
-                Mana (D)
+                Mana <span className="kbd-hint">(D)</span>
               </button>
             )}
             {it.status === "confirmed" && (
@@ -998,7 +1008,7 @@ function Detail({ it, desk, reply, setReply, replyRef, onAct, sendReply }: { it:
               </button>
             )}
             <button className="btn" onClick={() => onAct("archive")}>
-              Archive (A)
+              Archive <span className="kbd-hint">(A)</span>
             </button>
           </div>
           <p className="mono mt-3 text-xs">
@@ -1013,7 +1023,7 @@ function Detail({ it, desk, reply, setReply, replyRef, onAct, sendReply }: { it:
           <p className="mt-3">{d.email}</p>
           <p className="mono text-xs">{d.confirmed_at ? `Confirmed ${when(d.confirmed_at)}` : "Confirm click ka intezaar"}</p>
           <button className="btn mt-3" onClick={() => onAct("archive")}>
-            Archive (A)
+            Archive <span className="kbd-hint">(A)</span>
           </button>
         </>
       )}

@@ -3,7 +3,7 @@
 import { withSystem, type Q } from "@/lib/db";
 import { queueMail, isEmail } from "@/lib/email";
 import { fmtInTz, localDate, tzParts } from "@/lib/time";
-import { baseUrl } from "@/lib/visitor";
+import { baseUrl, releaseStaleOrders } from "@/lib/visitor";
 import { signToken } from "@/lib/crypto";
 
 export const maxDuration = 60;
@@ -34,8 +34,18 @@ async function tick() {
     (await chunked(`with x as (select id from chits where demo_sid is not null and created_at < now() - interval '24 hours' limit 2000 for update skip locked), d as (delete from chits c using x where c.id = x.id returning 1) select count(*)::int as n from d`)) +
     (await chunked(`with x as (select id from bookings where demo_sid is not null and created_at < now() - interval '24 hours' limit 2000 for update skip locked), d as (delete from bookings b using x where b.id = x.id returning 1) select count(*)::int as n from d`)) +
     (await chunked(`with x as (select id from subscribers where demo_sid is not null and created_at < now() - interval '24 hours' limit 2000 for update skip locked), d as (delete from subscribers s using x where s.id = x.id returning 1) select count(*)::int as n from d`));
-  // demo stock resets with the demo orders
-  await withSystem((q) => q.query("delete from item_day_stock s using menu_items m, lanes l where s.item_id = m.id and m.lane_id = l.id and l.is_demo and not exists (select 1 from chits c where c.lane_id = l.id and c.pickup_day = s.day)"));
+  // demo stock is counted per demo session from its own orders, so no demo lane keeps stock rows
+  await withSystem((q) => q.query("delete from item_day_stock s using menu_items m, lanes l where s.item_id = m.id and m.lane_id = l.id and l.is_demo"));
+  // demo blocks hold for one demo session and one day; the demo desk's op log goes after a day too
+  out.demo_blocks = await chunked(`with x as (select b.lane_id, b.sender_hash, b.demo_sid from blocked_senders b join lanes l on l.id = b.lane_id where l.is_demo and (b.demo_sid is null or b.created_at < now() - interval '24 hours') limit 2000), d as (delete from blocked_senders b using x where b.lane_id = x.lane_id and b.sender_hash = x.sender_hash and b.demo_sid is not distinct from x.demo_sid returning 1) select count(*)::int as n from d`);
+  out.demo_ops = await chunked(`with x as (select g.op_id from galla_ops g join owners o on o.id = g.owner_id where o.is_demo and g.applied_at < now() - interval '24 hours' limit 2000), d as (delete from galla_ops g using x where g.op_id = x.op_id returning 1) select count(*)::int as n from d`);
+  // unpaid, unconfirmed orders past their time give their stock back
+  out.stale_orders = 0;
+  for (let i = 0; i < 20; i++) {
+    const n = await withSystem((q) => releaseStaleOrders(q, null));
+    out.stale_orders += n;
+    if (n < 500) break;
+  }
   out.sessions = await chunked(`with x as (select id from sessions where expires_at < now() limit 2000), d as (delete from sessions s using x where s.id = x.id returning 1) select count(*)::int as n from d`);
   out.rate_buckets = await chunked(`with x as (select key from rate_buckets where refilled_at < now() - interval '1 day' limit 2000), d as (delete from rate_buckets r using x where r.key = x.key returning 1) select count(*)::int as n from d`);
 
@@ -142,9 +152,29 @@ async function refreshBadHosts() {
   }
 }
 
+/**
+ * On-demand demo cleanup (with CRON_SECRET): ?purge_demo=<sid>,<sid> removes everything those demo sessions
+ * left on the demo lanes (chits, bookings, subscribers, blocks), whatever its age. Used after QA runs.
+ */
+async function purgeDemo(sids: string[]) {
+  const ok = sids.filter((x) => /^[\w-]{16,40}$/.test(x)).slice(0, 50);
+  if (!ok.length) return { purged: 0 };
+  return withSystem(async (q) => {
+    const lanes = "(select id from lanes where is_demo)";
+    const n = (r: { n: number }[]) => r[0]?.n ?? 0;
+    const chits = n(await q.query<{ n: number }>(`with d as (delete from chits where demo_sid = any($1::text[]) and lane_id in ${lanes} returning 1) select count(*)::int as n from d`, [ok]));
+    const bookings = n(await q.query<{ n: number }>(`with d as (delete from bookings where demo_sid = any($1::text[]) and lane_id in ${lanes} returning 1) select count(*)::int as n from d`, [ok]));
+    const subscribers = n(await q.query<{ n: number }>(`with d as (delete from subscribers where demo_sid = any($1::text[]) and lane_id in ${lanes} returning 1) select count(*)::int as n from d`, [ok]));
+    const blocks = n(await q.query<{ n: number }>(`with d as (delete from blocked_senders where demo_sid = any($1::text[]) and lane_id in ${lanes} returning 1) select count(*)::int as n from d`, [ok]));
+    return { purged: chits + bookings + subscribers + blocks, chits, bookings, subscribers, blocks };
+  });
+}
+
 async function handler(req: Request) {
   const secret = process.env.CRON_SECRET;
   if (!secret || req.headers.get("authorization") !== `Bearer ${secret}`) return new Response("Unauthorized", { status: 401 });
+  const purge = new URL(req.url).searchParams.get("purge_demo");
+  if (purge) return Response.json({ ok: true, ...(await purgeDemo(purge.split(","))), at: new Date().toISOString() });
   const out = await tick();
   return Response.json({ ok: true, ...out, at: new Date().toISOString() });
 }

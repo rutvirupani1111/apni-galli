@@ -3,6 +3,10 @@ import { loadPublicLane } from "@/lib/lane";
 import { WindowScene } from "@/components/lane/scenes";
 
 export const revalidate = 300;
+// nothing is built ahead; each lane page is rendered on its first visit and then served from the CDN
+export async function generateStaticParams() {
+  return [];
+}
 export const metadata = { title: "Shopfront Window" };
 
 export default async function WindowPage({ params }: { params: Promise<{ handle: string }> }) {

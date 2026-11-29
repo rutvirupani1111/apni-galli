@@ -131,7 +131,7 @@ export async function applyOps(q: Q, scope: Scope, ops: Op[]) {
         results.push({ op_id: op.op_id, ok: true, replay: true });
         continue;
       }
-      await applyOne(q, op, lane, ownerId);
+      await applyOne(q, op, lane, ownerId, demo);
       await q.query("update galla_ops set result = $2 where op_id = $1", [op.op_id, JSON.stringify({ ok: true })]);
       await q.query("release savepoint op");
       results.push({ op_id: op.op_id, ok: true });
@@ -156,7 +156,7 @@ async function laneOf(q: Q, op: Op, laneIds: string[], demo: string | null): Pro
   return r[0] ?? null;
 }
 
-async function applyOne(q: Q, op: Op, lane: LaneLite, ownerId: string | null) {
+async function applyOne(q: Q, op: Op, lane: LaneLite, ownerId: string | null, demo: string | null) {
   const p = op.payload ?? {};
   if (op.type === "chit") {
     const c = (await q.query<{ status: string; kind: string; fields: Record<string, string>; lines: { item_id: string; qty: number }[] | null; pickup_day: string | null; public_token: string; sender_hash: string }>(
@@ -199,6 +199,7 @@ async function applyOne(q: Q, op: Op, lane: LaneLite, ownerId: string | null) {
         await set("status = 'declined', decline_reason = $2", [(p.reason ?? "").slice(0, 200) || null]);
         return;
       case "paid":
+        if (c.kind !== "order") throw new Error("Chit pe payment nahi hota, sirf order pe");
         await set("status = 'paid', paid_marked_at = now()");
         return;
       case "done":
@@ -212,7 +213,8 @@ async function applyOne(q: Q, op: Op, lane: LaneLite, ownerId: string | null) {
         if (!CHIT_STATUSES.includes(st)) throw new Error("bad status");
         if (st !== "paid") await set("status = $2, paid_marked_at = case when $2 = 'paid' then paid_marked_at else null end", [st]);
         else await set("status = 'paid'");
-        if (c.status === "declined" && st !== "declined" && c.kind === "order" && c.lines && c.pickup_day) {
+        // demo stock is counted from the session's own orders, so only a real lane takes stock back here
+        if (c.status === "declined" && st !== "declined" && c.kind === "order" && c.lines && c.pickup_day && !lane.is_demo) {
           for (const l of c.lines) {
             const up = await q.query("update item_day_stock set sold = sold + $3 where item_id = $1 and day = $2 and sold + $3 <= cap returning sold", [l.item_id, c.pickup_day, l.qty]);
             if (!up.length) throw new Error("Stock khatam, wapas nahi ho sakta");
@@ -221,7 +223,8 @@ async function applyOne(q: Q, op: Op, lane: LaneLite, ownerId: string | null) {
         return;
       }
       case "block":
-        await q.query("insert into blocked_senders (lane_id, owner_id, sender_hash) values ($1,$2,$3) on conflict do nothing", [lane.id, lane.owner_id, c.sender_hash]);
+        // in a demo Galla the block holds only for this demo session, and the tick sweeps it after a day
+        await q.query("insert into blocked_senders (lane_id, owner_id, sender_hash, demo_sid) values ($1,$2,$3,$4) on conflict do nothing", [lane.id, lane.owner_id, c.sender_hash, lane.is_demo ? demo : null]);
         await set("status = 'archived'");
         return;
     }

@@ -19,8 +19,12 @@ export function LaneHeader({ name, hi, isDemo, status }: { name: string; hi?: st
   return (
     <header className="lane-header sticky top-0 z-40 border-b-2 border-[var(--soot)]" style={{ background: "color-mix(in srgb, var(--chalk) 94%, transparent)" }}>
       {isDemo && (
-        <p className="mono bg-[#1e1b18] px-4 py-1 text-center text-[0.72rem] uppercase text-[var(--haldi)]">
-          Demo galli: yeh dukaan asli nahi hai. <a className="underline" href="/demo/galla">Apni chits yahan dekho</a>
+        <p className="demo-banner mono bg-[#1e1b18] px-4 text-center text-[0.72rem] uppercase text-[var(--haldi)]">
+          <span className="hidden sm:inline">Demo galli: yeh dukaan asli nahi hai. </span>
+          <span className="sm:hidden">Demo galli · </span>
+          <a className="tap underline" href="/demo/galla">
+            Apni chits yahan dekho
+          </a>
         </p>
       )}
       <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-2">
@@ -45,7 +49,7 @@ export function LaneHeader({ name, hi, isDemo, status }: { name: string; hi?: st
 }
 
 /** The tin street map plate fixed at the bottom: one icon per building, a brass marker for "you are here". */
-export function StreetPlate({ items }: { items: { scene: string; label: string; icon: React.ReactNode }[] }) {
+export function StreetPlate({ items }: { items: { scene: string; label: string; short?: string; icon: React.ReactNode }[] }) {
   const { handle } = useLane();
   const path = usePathname();
   const seg = path.split("/")[3] ?? "gate";
@@ -63,7 +67,7 @@ export function StreetPlate({ items }: { items: { scene: string; label: string; 
   }, [items]);
   const href = (s: string) => (s === "gate" ? `/w/${handle}` : `/w/${handle}/${s}`);
   return (
-    <nav aria-label="Galli ka naksha" className="street-plate tin fixed inset-x-0 bottom-0 z-40 h-14 border-x-0 border-b-0 border-t-2" style={{ borderColor: "#1e1b18" }}>
+    <nav aria-label="Galli ka naksha" className="street-plate tin tin-sheet fixed inset-x-0 bottom-0 z-40 h-14 border-x-0 border-b-0 border-t-2" style={{ borderColor: "#1e1b18" }}>
       <div className="relative mx-auto flex h-full max-w-xl items-stretch" onKeyDown={(e) => {
         if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
           const n = items[cur + (e.key === "ArrowRight" ? 1 : -1)];
@@ -84,6 +88,9 @@ export function StreetPlate({ items }: { items: { scene: string; label: string; 
               {it.icon}
             </span>
             <span className="mono hidden max-w-full truncate text-[0.62rem] uppercase sm:block">{it.label}</span>
+            <span className="mono block max-w-full truncate text-[0.56rem] uppercase leading-none sm:hidden" aria-hidden="true">
+              {it.short ?? it.label}
+            </span>
             <span className="sr-only sm:hidden">{it.label}</span>
             {it.scene === seg && <span className="sr-only">(you are here)</span>}
           </WalkLink>
@@ -93,7 +100,7 @@ export function StreetPlate({ items }: { items: { scene: string; label: string; 
   );
 }
 
-export function PostboxForm({ handle }: { handle: string }) {
+export function PostboxForm({ handle, emailEnabled }: { handle: string; emailEnabled?: boolean }) {
   const [email, setEmail] = useState("");
   const [state, setState] = useState<"idle" | "busy" | "pending" | "confirmed">("idle");
   const [err, setErr] = useState("");
@@ -116,7 +123,6 @@ export function PostboxForm({ handle }: { handle: string }) {
           }
           setState(j.status);
           setDemoLink(j.confirmUrl);
-          beacon(handle, "postbox", "subscribed");
         } catch {
           setErr("Network nahi hai");
           setState("idle");
@@ -129,8 +135,19 @@ export function PostboxForm({ handle }: { handle: string }) {
             <p className="sign text-xl">Aap pehle se list mein ho.</p>
           ) : (
             <>
-              <p className="sign text-xl">Ek aur kadam: email kholo.</p>
-              <p className="mt-1 text-sm">Confirm link bheja hai. Click karne ke baad hi postcards aayenge.</p>
+              {demoLink ? (
+                <p className="sign text-xl">Ek aur kadam: confirm karo.</p>
+              ) : emailEnabled ? (
+                <>
+                  <p className="sign text-xl">Ek aur kadam: email kholo.</p>
+                  <p className="mt-1 text-sm">Confirm link bheja hai. Click karne ke baad hi postcards aayenge.</p>
+                </>
+              ) : (
+                <>
+                  <p className="sign text-xl">Naam list mein likh liya.</p>
+                  <p className="mt-1 text-sm">Is dukaan ka email abhi chalu nahi hai, isliye confirm link nahi gaya. Jab tak aap confirm nahi karte, koi postcard nahi aayega.</p>
+                </>
+              )}
               {demoLink && (
                 <p className="mt-2 text-sm">
                   Demo galli hai, isliye email nahi gaya.{" "}

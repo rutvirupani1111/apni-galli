@@ -113,7 +113,7 @@ export default async function Login({ searchParams }: { searchParams: Promise<Re
               </label>
               <input id="password" name="password" type="password" required minLength={signupMode ? 8 : 1} className="field" autoComplete={signupMode ? "new-password" : "current-password"} />
               <button className="cta mt-5 w-full">{signupMode ? "Account banao" : "Andar aao"}</button>
-              <p className="mt-3 text-xs text-[#4a4038]">Password scrypt se hash hota hai. Session cookie httpOnly hai, 30 din chalti hai.</p>
+              <p className="mt-3 text-xs text-[#4a4038]">Aapka password hum bhi nahi dekh sakte. Login 30 din tak yaad rehta hai.</p>
             </form>
           </>
         )}

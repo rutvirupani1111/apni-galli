@@ -98,8 +98,11 @@ export const SCENE_ICON: Record<AnyScene, ReactNode> = {
   ),
 };
 
+/** Five letters or fewer, so every building on the phone plate has a readable name under its icon. */
+const PLATE_SHORT: Record<string, string> = { gate: "Gate", window: "Khidki", counter: "Slot", menu: "Menu", postbox: "Daak", notice: "Notes", loft: "Loft", rooftop: "Chhat", map: "Naksha" };
+
 export function plateItems(lane: PublicLane) {
-  return sceneOrder(lane).map((s) => ({ scene: s, label: SCENE_META[s].name.split(" ").slice(-1)[0], icon: SCENE_ICON[s] }));
+  return sceneOrder(lane).map((s) => ({ scene: s, label: SCENE_META[s].name.split(" ").slice(-1)[0], short: PLATE_SHORT[s], icon: SCENE_ICON[s] }));
 }
 
 /** Cover-line text for a building, as of render; the island replaces it with live numbers. */

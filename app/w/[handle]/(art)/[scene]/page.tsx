@@ -6,6 +6,10 @@ import { SCENE_META } from "@/lib/doc";
 import { CounterScene, LoftScene, MenuScene, NoticeScene, PostboxScene, RooftopScene, WindowScene } from "@/components/lane/scenes";
 
 export const revalidate = 300;
+// nothing is built ahead; each lane page is rendered on its first visit and then served from the CDN
+export async function generateStaticParams() {
+  return [];
+}
 
 export async function generateMetadata({ params }: { params: Promise<{ handle: string; scene: string }> }): Promise<Metadata> {
   const { handle, scene } = await params;

@@ -530,11 +530,13 @@ export function DeviceToggles() {
   };
   return (
     <div className="flex flex-wrap gap-2">
-      <button type="button" className="btn" aria-pressed={calm} onClick={() => set("calm", !calm)}>
-        Calm {calm ? "on" : "off"}
+      <button type="button" className="btn toggle" aria-pressed={calm} onClick={() => set("calm", !calm)} title="Calm: kam motion">
+        <span className="toggle-led" aria-hidden="true" />
+        Calm: {calm ? "chalu" : "band"}
       </button>
-      <button type="button" className="btn" aria-pressed={saada} onClick={() => set("saada", !saada)} title="Saada: low-power mode, no filters or tilt">
-        Saada {saada ? "on" : "off"}
+      <button type="button" className="btn toggle" aria-pressed={saada} onClick={() => set("saada", !saada)} title="Saada: low-power mode, no filters or tilt">
+        <span className="toggle-led" aria-hidden="true" />
+        Saada: {saada ? "chalu" : "band"}
       </button>
     </div>
   );

@@ -4,7 +4,7 @@
 // (localStorage) and retries with backoff and the same idempotency key.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ChitField } from "@/lib/doc";
-import { beacon, calmNow, idemKey, reveal } from "./client";
+import { calmNow, idemKey, reveal } from "./client";
 
 type Pending = { handle: string; scene: string; fields: Record<string, string | number>; idem: string; at: number };
 const KEY = "galli-pending-chits";
@@ -158,7 +158,6 @@ export function ChitForm({ handle, scene, fields, prefill, allowFile, title, com
       const j = await r.json().catch(() => ({}));
       if (r.status === 201 || r.status === 200) {
         sent(j.token);
-        beacon(handle, scene, "chit_sent");
         return;
       }
       setPhase("form");
@@ -271,10 +270,14 @@ export function ChitForm({ handle, scene, fields, prefill, allowFile, title, com
       })}
       {allowFile && (
         <div>
-          <label className="lbl" htmlFor={`chit-${scene}-file`}>
-            Photo ya PDF (1 MB tak, optional)
-          </label>
-          <input id={`chit-${scene}-file`} type="file" accept="image/jpeg,image/png,image/webp,application/pdf" className="mt-1 block min-h-11 w-full text-sm text-[#1e1b18]" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+          <p className="lbl">Photo ya PDF (1 MB tak, optional)</p>
+          <div className="mt-1 flex min-w-0 flex-wrap items-center gap-2">
+            <label htmlFor={`chit-${scene}-file`} className="btn file-btn cursor-pointer" style={{ background: "transparent", color: "#1e1b18", borderColor: "#1e1b18" }}>
+              {file ? "Photo badlo" : "Photo lagao"}
+            </label>
+            <input id={`chit-${scene}-file`} type="file" accept="image/jpeg,image/png,image/webp,application/pdf" className="sr-only" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+            <span className="mono min-w-0 truncate text-xs text-[#4a4038]">{file ? file.name : "koi file nahi"}</span>
+          </div>
           {file && file.size > 1048576 && <p className="err">File 1 MB se badi hai</p>}
         </div>
       )}

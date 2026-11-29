@@ -275,7 +275,10 @@ a {
 
 /* tin plate */
 .tin {
-  background: linear-gradient(var(--tin), color-mix(in srgb, var(--tin) 80%, var(--soot)));
+  background-color: var(--tin);
+  background-image:
+    repeating-linear-gradient(90deg, rgba(255, 250, 240, 0.24) 0 1.5px, transparent 1.5px 7px, rgba(30, 27, 24, 0.1) 7px 8px, transparent 8px 12px),
+    linear-gradient(180deg, rgba(255, 250, 240, 0.32), transparent 42%, rgba(30, 27, 24, 0.12));
   color: #1e1b18;
   border: 1.5px solid color-mix(in srgb, var(--tin) 40%, #1e1b18);
 }
@@ -316,7 +319,8 @@ a {
 /* planes and the scene root */
 .scene-root {
   position: relative;
-  overflow: clip;
+  overflow-x: clip;
+  overflow-y: visible;
 }
 .stage {
   perspective: 1600px;
@@ -788,3 +792,120 @@ kbd, .kbd {
 
 /* the live island's status replaces the rendered one with a 150 ms fade, and only when it differs */
 .status-swap { animation: fade-in 150ms ease-out both; }
+
+/* ---------- QA round: layout, touch and honesty fixes ---------- */
+
+/* a tin sheet nailed up: four rivets over the corrugation (the lane footer and the street plate) */
+.tin-sheet {
+  --rivet: radial-gradient(circle, #f1ece2 0 1.4px, #8f8677 1.6px 2.5px, #1e1b18 2.6px 3.1px, transparent 3.3px);
+  background-image:
+    var(--rivet), var(--rivet), var(--rivet), var(--rivet),
+    repeating-linear-gradient(90deg, rgba(255, 250, 240, 0.24) 0 1.5px, transparent 1.5px 7px, rgba(30, 27, 24, 0.1) 7px 8px, transparent 8px 12px),
+    linear-gradient(180deg, rgba(255, 250, 240, 0.32), transparent 42%, rgba(30, 27, 24, 0.12));
+  background-size: 14px 14px, 14px 14px, 14px 14px, 14px 14px, auto, auto;
+  background-position: 4px 4px, calc(100% - 4px) 4px, 4px calc(100% - 4px), calc(100% - 4px) calc(100% - 4px), 0 0, 0 0;
+  background-repeat: no-repeat, no-repeat, no-repeat, no-repeat, repeat, no-repeat;
+}
+
+/* text links people tap: at least 24 px tall, 44 px under a finger, without changing how they look */
+.tap {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding-block: 4px;
+}
+@media (pointer: coarse) {
+  .tap { min-height: 44px; }
+}
+
+/* the demo banner is one fixed line at every width and in every font, so nothing below it shifts when fonts load */
+.demo-banner {
+  height: 28px;
+  line-height: 28px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.demo-banner .tap {
+  display: inline-block;
+  height: 28px;
+  min-height: 0;
+  padding-block: 0;
+  line-height: 28px;
+}
+
+/* the Calm and Saada switches: a small lamp says whether it is on */
+.toggle-led {
+  display: inline-block;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 999px;
+  border: 1.5px solid currentColor;
+  background: transparent;
+}
+.toggle[aria-pressed="true"] .toggle-led {
+  background: var(--haldi);
+  border-color: var(--haldi);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--haldi) 70%, transparent);
+}
+
+/* keyboard shortcut hints are for keyboards: a phone never shows them */
+@media (hover: none) and (pointer: coarse) {
+  .kbd-hint, .kbd-only, .rail kbd, .desk-empty { display: none !important; }
+}
+
+/* the gate on a short laptop screen: the art shrinks so the first CTA row ends above the street plate */
+@media (min-width: 1024px) and (max-height: 820px) {
+  .gate-hero {
+    padding-top: 1.25rem;
+    grid-template-columns: minmax(0, min(460px, calc((100dvh - 200px) * 0.6923))) minmax(0, 1fr);
+  }
+  .gate-hero-art { max-width: min(460px, calc((100dvh - 200px) * 0.6923)); }
+  .gate-hero-copy { justify-content: flex-start; }
+}
+
+/* the shutter on a short screen: a smaller line, and real space between the letterbox, the button and the rail */
+@media (max-height: 600px) {
+  .shutter-line { font-size: clamp(1.5rem, 7.5vh, 2.6rem); margin-top: 0.35rem; }
+  .shutter-slot { margin-top: 1.5vh; }
+  .shutter-lift { margin-bottom: 40px; padding-top: 14px; }
+  .shutter-hasp { display: none; }
+}
+
+/* home and the Galli wall: one short entrance, the shops rising onto the street one after another */
+@keyframes shop-rise {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes banao-peek {
+  0% { transform: translateY(0); }
+  45% { transform: translateY(-56px); }
+  100% { transform: translateY(0); }
+}
+@keyframes toran-in {
+  from { opacity: 0; transform: translateY(-12px) rotate(-0.5deg); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes lost-tilt {
+  from { transform: rotate(-7deg); }
+  to { transform: rotate(0deg); }
+}
+.demo-shop, .wall-shop { animation: shop-rise 520ms var(--spring-soft) both; }
+.banao-shutter { animation: banao-peek 640ms var(--ease-toran) 380ms both; }
+.toran-swing { animation: toran-in 700ms var(--spring-soft) both; transform-origin: 50% 0; }
+.lost-board { transform-origin: 150px 66px; animation: lost-tilt 1200ms var(--spring-stamp) both; }
+@media (prefers-reduced-motion: reduce) {
+  .demo-shop, .wall-shop, .banao-shutter, .toran-swing, .lost-board { animation: none !important; }
+}
+:root[data-calm="1"] .demo-shop, :root[data-calm="1"] .wall-shop, :root[data-calm="1"] .banao-shutter,
+:root[data-calm="1"] .toran-swing, :root[data-calm="1"] .lost-board { animation: none !important; }
+
+/* two-step confirm: the first tap only opens the question */
+.confirm-step > summary { list-style: none; cursor: pointer; }
+.confirm-step > summary::-webkit-details-marker { display: none; }
+.confirm-step[open] > summary { background: var(--soot); color: var(--chalk); }
+
+/* the seven buildings strip: an edge fade says there is more, on phones only */
+@media (max-width: 767px) {
+  .seven { mask-image: linear-gradient(90deg, #000 85%, transparent); }
+}

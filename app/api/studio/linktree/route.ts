@@ -1,3 +1,5 @@
+import { lookup } from "node:dns/promises";
+import { isIP } from "node:net";
 import { z } from "zod";
 import { body, json, route } from "@/lib/http";
 import { safeUrl } from "@/lib/lane";
@@ -7,21 +9,56 @@ import { HttpError } from "@/lib/visitor";
 
 const B = z.object({ url: z.string().url().max(300) });
 
-function isPrivateHost(h: string) {
-  return /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|0\.|169\.254\.|\[?::1\]?|.*\.internal$|.*\.local$)/i.test(h);
+// Only link-in-bio pages are fetched: this is a Linktree import, not a general proxy. Pehla Kadam calls it
+// before the account exists, so it stays signed-out, and the allowlist is what keeps it from being an SSRF tool.
+const HOSTS = ["linktr.ee", "bio.link", "beacons.ai", "lnk.bio", "linkin.bio", "taplink.cc", "campsite.bio", "bio.site", "solo.to", "carrd.co", "linkpop.com", "msha.ke", "hoo.be", "allmylinks.com", "direct.me", "linkbio.co", "about.me", "tap.bio", "withkoji.com", "stan.store", "koji.to"];
+const allowed = (h: string) => HOSTS.some((a) => h === a || h.endsWith(`.${a}`));
+
+/** Loopback, private, link-local, CGNAT, multicast and reserved ranges, for IPv4 and IPv6 (and v4-mapped v6). */
+function privateIp(ip: string): boolean {
+  const v = isIP(ip);
+  if (v === 4) {
+    const [a, b] = ip.split(".").map(Number);
+    return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 192 && b === 0) || (a === 198 && (b === 18 || b === 19)) || a >= 224;
+  }
+  if (v === 6) {
+    const s = ip.toLowerCase();
+    const m = s.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+    if (m) return privateIp(m[1]);
+    return s === "::" || s === "::1" || s.startsWith("fc") || s.startsWith("fd") || /^fe[89ab]/.test(s) || s.startsWith("ff") || s.startsWith("64:ff9b") || s.startsWith("2001:db8");
+  }
+  return true;
 }
 
-// Quick fill: fetch a Linktree-style page (5 s timeout, 1 MB cap) and keep only its <a href> links.
+/** The host must be on the list and every address it resolves to must be public, checked before each hop. */
+async function checkHost(u: URL) {
+  if (u.protocol !== "https:" || (u.port && u.port !== "443") || u.username || u.password) throw new HttpError(400, "bad_url", "Sirf https link-in-bio page");
+  const h = u.hostname.toLowerCase().replace(/\.$/, "");
+  if (isIP(h) || !allowed(h)) throw new HttpError(400, "bad_host", "Linktree, bio.link, Beacons jaisa link-in-bio page do");
+  const addrs: { address: string }[] = await lookup(h, { all: true, verbatim: true }).catch(() => []);
+  if (!addrs.length || addrs.some((a) => privateIp(a.address))) throw new HttpError(400, "bad_host", "Yeh page nahi khul sakta");
+}
+
+// Quick fill: fetch a Linktree-style page (5 s timeout, 1 MB cap, 3 redirects, each re-checked) and keep only its <a href> links.
 export const POST = route(async (req: Request) => {
   const { url } = await body(req, B);
   if (!(await take(`lt:${await ipHash(clientIp(req))}`, 10, 600))) throw new HttpError(429, "rate", "Thoda ruko");
-  const u = new URL(url);
-  if (u.protocol !== "https:" || isPrivateHost(u.hostname)) throw new HttpError(400, "bad_url", "Sirf public https link");
+  let u = new URL(url);
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), 5000);
   let html = "";
   try {
-    const r = await fetch(u, { signal: ctrl.signal, redirect: "follow", headers: { "User-Agent": "ApniGalli-LinkImport/1.0" } });
+    let r: Response | null = null;
+    for (let hop = 0; hop < 4; hop++) {
+      await checkHost(u);
+      r = await fetch(u, { signal: ctrl.signal, redirect: "manual", headers: { "User-Agent": "ApniGalli-LinkImport/1.0" } });
+      const loc = r.status >= 300 && r.status < 400 ? r.headers.get("location") : null;
+      if (!loc) break;
+      if (hop === 3) throw new HttpError(400, "redirects", "Bahut saare redirects");
+      u = new URL(loc, u);
+      r = null;
+    }
+    if (!r || !r.ok) throw new HttpError(400, "fetch", "Page nahi khula");
     const reader = r.body?.getReader();
     let size = 0;
     const dec = new TextDecoder();
@@ -32,7 +69,8 @@ export const POST = route(async (req: Request) => {
       if (size > 1048576) break;
       html += dec.decode(value, { stream: true });
     }
-  } catch {
+  } catch (e) {
+    if (e instanceof HttpError) throw e;
     throw new HttpError(400, "fetch", "Page nahi khula (5 second)");
   } finally {
     clearTimeout(t);

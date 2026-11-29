@@ -460,4 +460,23 @@ grant select, insert, update, delete on bad_hosts to galli_app;
 ${SYSTEM_ONLY("bad_hosts")}
 `,
   },
+  {
+    name: "0006_share_erase_demo_block",
+    sql: `
+-- a read-only link to share a ticket or order: it shows the status but cannot cancel, delete or reschedule
+alter table chits add column if not exists share_token text;
+alter table bookings add column if not exists share_token text;
+update chits set share_token = 'v' || substr(md5(random()::text || id::text), 1, 23) where share_token is null;
+update bookings set share_token = 'v' || substr(md5(random()::text || id::text), 1, 23) where share_token is null and public_token is not null;
+create unique index if not exists chits_share_token on chits (share_token);
+create unique index if not exists bookings_share_token on bookings (share_token);
+-- a visitor who erases a confirmed or paid order keeps the owner's record: only the personal fields go
+alter table chits add column if not exists erased_at timestamptz;
+-- a block made in a demo Galla holds only for that demo session, and is swept with the rest of the demo
+alter table blocked_senders add column if not exists demo_sid text;
+alter table blocked_senders add column if not exists created_at timestamptz not null default now();
+alter table blocked_senders drop constraint if exists blocked_senders_pkey;
+create unique index if not exists blocked_senders_scope on blocked_senders (lane_id, sender_hash, coalesce(demo_sid, ''));
+`,
+  },
 ];

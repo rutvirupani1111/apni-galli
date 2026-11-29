@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { addDays, localDate, weekdayOf, WEEKDAYS_SHORT } from "@/lib/time";
-import { SPRING_SOFT, SPRING_UI, beacon, calmNow, reveal } from "./client";
+import { SPRING_SOFT, SPRING_UI, calmNow, reveal } from "./client";
 
 type DocVT = Document & { startViewTransition?: (cb: () => void) => { finished: Promise<void> } };
 
@@ -46,12 +46,18 @@ function crackAt(at: { x: number; y: number }) {
 type Svc = { id: string; name: string; minutes: number; capacity: number; price: string | null; auto: boolean };
 type SlotT = { start: string; end: string; seatsLeft: number };
 type Hold = { holdToken: string; expiresAt: string; start: string; end: string };
-type Booked = { publicToken: string; status: string; start: string; end: string; service: string; ics: string; tz: string };
+type Booked = { publicToken: string; shareToken: string; status: string; start: string; end: string; service: string; ics: string; tz: string };
 
 const fmtT = (iso: string, tz?: string) => new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", timeZone: tz }).format(new Date(iso));
 const fmtD = (iso: string, tz?: string) => new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: tz }).format(new Date(iso));
 
-export function Counter({ handle, services, tz, laneName, replaces }: { handle: string; services: Svc[]; tz: string; laneName: string; replaces?: string | null }) {
+export function Counter({ handle, services, tz, laneName, replaces: replacesProp, emailEnabled }: { handle: string; services: Svc[]; tz: string; laneName: string; replaces?: string | null; emailEnabled?: boolean }) {
+  // the lane page is cached for everyone, so a reschedule link's ?reschedule=<token> is read here, in the browser
+  const [replaces, setReplaces] = useState<string | null>(replacesProp ?? null);
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get("reschedule");
+    if (t && /^[\w-]{16,40}$/.test(t)) setReplaces(t);
+  }, []);
   const [svc, setSvc] = useState(services[0]?.id ?? "");
   const today = useMemo(() => localDate(new Date(), tz), [tz]);
   const days = useMemo(() => Array.from({ length: 14 }, (_, i) => addDays(today, i)), [today]);
@@ -160,7 +166,6 @@ export function Counter({ handle, services, tz, laneName, replaces }: { handle: 
       flying?.remove();
       if (r.status === 201) {
         setHold({ holdToken: j.holdToken, expiresAt: j.expiresAt, start: j.start, end: j.end });
-        beacon(handle, "counter", "hold");
         setMsg(`${fmtT(slot.start, tz)} ka token aapka hai, 10 minute ke liye`);
       } else if (r.status === 409) {
         // lost the race: the token cracks on that hook, a fresh one waits in the jar, the rail refetches
@@ -227,7 +232,6 @@ export function Counter({ handle, services, tz, laneName, replaces }: { handle: 
       });
       const j = await r.json().catch(() => ({}));
       if (r.status === 201) {
-        beacon(handle, "counter", "booked");
         const moved = reveal(rootRef.current);
         if (moved && !calmNow()) await new Promise((r) => window.setTimeout(r, 420));
         const from = hookPoint(railRef.current?.querySelector(`[data-slot="${hold.start}"]`));
@@ -309,7 +313,8 @@ export function Counter({ handle, services, tz, laneName, replaces }: { handle: 
   if (booked) {
     const ownerDiff = fmtD(booked.start, booked.tz) + fmtT(booked.start, booked.tz) !== fmtD(booked.start) + fmtT(booked.start);
     const ics = `data:text/calendar;charset=utf-8,${encodeURIComponent(booked.ics)}`;
-    const link = `${location.origin}/c/${booked.publicToken}`;
+    // the shared link is read-only: whoever gets it in the chat can see the slot, not cancel it
+    const link = `${location.origin}/c/${booked.shareToken}`;
     return (
       <div ref={stubRef} className="relative mx-auto max-w-md" role="status" aria-live="polite" style={{ animation: viaVt.current ? undefined : "plane-land 330ms var(--spring-soft) both" }}>
         <div className="relative bg-[var(--paper)] p-5 text-[#1e1b18] paper-shadow" style={{ clipPath: "polygon(0 0,100% 0,100% calc(100% - 14px),96% 100%,92% calc(100% - 14px),88% 100%,84% calc(100% - 14px),80% 100%,76% calc(100% - 14px),72% 100%,68% calc(100% - 14px),64% 100%,60% calc(100% - 14px),56% 100%,52% calc(100% - 14px),48% 100%,44% calc(100% - 14px),40% 100%,36% calc(100% - 14px),32% 100%,28% calc(100% - 14px),24% 100%,20% calc(100% - 14px),16% 100%,12% calc(100% - 14px),8% 100%,4% calc(100% - 14px),0 100%)" }}>
@@ -336,7 +341,11 @@ export function Counter({ handle, services, tz, laneName, replaces }: { handle: 
               </>
             )}
           </dl>
-          <p className="mt-3 text-sm">{booked.status === "confirmed" ? "Slot pakka. Ek din pehle aur 2 ghante pehle yaad dilayenge (agar email diya hai)." : "Owner confirm karenge. Status neeche link pe dikhega."}</p>
+          <p className="mt-3 text-sm">{booked.status === "confirmed"
+              ? emailEnabled
+                ? "Slot pakka. Slot se pehle email pe yaad dilayenge (agar email diya hai)."
+                : "Slot pakka. Yeh ticket aur status link sambhal ke rakho; koi badlav yahin dikhega."
+              : "Owner confirm karenge. Status neeche link pe dikhega."}</p>
           <div className="mt-4 flex flex-wrap gap-2 pb-3">
             <a className="btn" href={ics} download="booking.ics">
               .ics calendar
@@ -357,6 +366,11 @@ export function Counter({ handle, services, tz, laneName, replaces }: { handle: 
 
   return (
     <div ref={rootRef} className="space-y-4">
+      {replaces && (
+        <p className="mono rounded border-2 border-dashed border-[var(--soot)] px-3 py-2 text-sm" role="status">
+          Reschedule: naya slot chuno. Naya pakka hote hi purani booking apne aap cancel ho jayegi.
+        </p>
+      )}
       {/* tin service tags */}
       <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Service">
         {services.map((s, i) => (

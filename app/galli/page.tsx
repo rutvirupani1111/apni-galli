@@ -61,7 +61,7 @@ export default async function GalliWall({ searchParams }: { searchParams: Promis
         {rows.map((r, i) => {
           const d = dna(r.doc.seed, r.doc.pins);
           return (
-            <li key={r.handle} style={{ ...(triadVars(d.palette) as React.CSSProperties), marginTop: i % 2 ? 24 : 0 }}>
+            <li key={r.handle} className="wall-shop" style={{ ...(triadVars(d.palette) as React.CSSProperties), animationDelay: `${Math.min(i, 8) * 70}ms` }}>
               <a href={`/w/${r.handle}`} className="block border-2 border-[#1e1b18] bg-[var(--paper)] p-2 text-[#1e1b18]" style={{ boxShadow: "var(--shadow-paper)" }}>
                 <Facade scene="gate" ctx={{ dna: d, name: r.doc.name, hi: r.doc.nameHi, seed: r.doc.seed }} />
                 <p className="sign mt-2 text-xl leading-tight">{r.doc.name}</p>

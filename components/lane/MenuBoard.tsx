@@ -3,7 +3,7 @@
 // Stock is per day and enforced in one UPDATE ... WHERE sold + n <= cap; the board shows what is left.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { WEEKDAYS_SHORT, weekdayOf } from "@/lib/time";
-import { beacon, idemKey, reveal } from "./client";
+import { idemKey, reveal } from "./client";
 
 type Item = { id: string; name: string; hi?: string; blurb: string; price_paise: number; cap: number | null };
 const rs = (p: number) => "₹" + (p / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
@@ -48,6 +48,12 @@ export function MenuBoard({ handle, items, days, pickupNote, mode, laneName, upi
   const bump = (i: Item, d: number) => {
     const left = leftOf(i);
     const next = Math.max(0, (qty[i.id] ?? 0) + d);
+    if (i.cap !== null && next > Math.min(5, i.cap) && d > 0) {
+      setFlash(i.id);
+      window.setTimeout(() => setFlash(null), 380);
+      setErr(`${i.name}: ek order mein ${Math.min(5, i.cap)} tak`);
+      return;
+    }
     if (left !== null && next > left) {
       setFlash(i.id);
       window.setTimeout(() => setFlash(null), 380);
@@ -74,7 +80,6 @@ export function MenuBoard({ handle, items, days, pickupNote, mode, laneName, upi
       const j = await r.json().catch(() => ({}));
       if (r.status === 201 || r.status === 200) {
         setDone({ token: j.token, total: j.total, code: j.code, upi: j.upi });
-        beacon(handle, "menu", "ordered");
       } else if (r.status === 409 && j.item) {
         setStock((s) => ({ ...(s ?? {}), [j.item]: j.left }));
         setQty((q) => ({ ...q, [j.item]: Math.min(q[j.item] ?? 0, j.left) }));

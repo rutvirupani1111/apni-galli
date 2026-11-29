@@ -5,6 +5,7 @@ import { SCENE_META } from "@/lib/doc";
 import { rupees } from "@/lib/money";
 import { computeStatus } from "@/lib/status";
 import { pickupDays } from "@/lib/visitor";
+import { emailLive } from "@/lib/email";
 import { ChitForm } from "./ChitForm";
 import { Counter } from "./Counter";
 import { MenuBoard } from "./MenuBoard";
@@ -113,13 +114,13 @@ export function CounterScene({ lane, replaces }: { lane: PublicLane; replaces?: 
             {svcs.length > 0 && (
               <div>
                 <h2 className="sign text-2xl">Ya pehle milne ka slot</h2>
-                <Counter handle={lane.handle} services={svcs} tz={lane.tz} laneName={doc.name} replaces={replaces} />
+                <Counter handle={lane.handle} services={svcs} tz={lane.tz} laneName={doc.name} replaces={replaces} emailEnabled={emailLive() && !lane.isDemo} />
               </div>
             )}
           </>
         ) : (
           <>
-            <div>{svcs.length ? <Counter handle={lane.handle} services={svcs} tz={lane.tz} laneName={doc.name} replaces={replaces} /> : <EmptyHooks />}</div>
+            <div>{svcs.length ? <Counter handle={lane.handle} services={svcs} tz={lane.tz} laneName={doc.name} replaces={replaces} emailEnabled={emailLive() && !lane.isDemo} /> : <EmptyHooks />}</div>
             <aside>
               <h2 className="sign text-2xl">Kuch aur poochna hai?</h2>
               <ChitForm handle={lane.handle} scene="counter" fields={doc.chitFields} />
@@ -186,7 +187,7 @@ export function PostboxScene({ lane }: { lane: PublicLane }) {
           <H1>Postcard mangao</H1>
           <p className="mt-3 max-w-prose text-lg">{lane.doc.postbox.pitch}</p>
           <div className="mt-6 max-w-sm">
-            <PostboxForm handle={lane.handle} />
+            <PostboxForm handle={lane.handle} emailEnabled={emailLive() && !lane.isDemo} />
           </div>
         </div>
       </section>
