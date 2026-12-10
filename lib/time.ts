@@ -104,3 +104,45 @@ export const WEEKDAYS_HI = ["Itvaar", "Somvaar", "Mangalvaar", "Budhvaar", "Guru
 export function fmtInTz(iso: string | Date, tz: string, opts: Intl.DateTimeFormatOptions): string {
   return new Intl.DateTimeFormat("en-IN", { timeZone: tz, ...opts }).format(typeof iso === "string" ? new Date(iso) : iso);
 }
+
+/** "Sat, 12 Dec" (with the year when it is not this year). Accepts an instant or a local "YYYY-MM-DD" day. */
+export function fmtDate(d: string | Date, tz = "Asia/Kolkata", opts: { year?: boolean; long?: boolean } = {}): string {
+  const day = typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d);
+  const inst = day ? new Date(`${d}T12:00:00Z`) : typeof d === "string" ? new Date(d) : d;
+  const zone = day ? "UTC" : tz;
+  const y = new Intl.DateTimeFormat("en-IN", { timeZone: zone, year: "numeric" }).format(inst);
+  const thisYear = new Intl.DateTimeFormat("en-IN", { timeZone: zone, year: "numeric" }).format(new Date());
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: zone, weekday: opts.long ? "long" : "short", day: "numeric", month: opts.long ? "long" : "short" }).formatToParts(inst);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+  const base = `${get("weekday")}, ${get("day")} ${get("month")}`;
+  return opts.year || y !== thisYear ? `${base} ${y}` : base;
+}
+
+/** "4:00 pm" in the given zone. */
+export function fmtTime(d: string | Date, tz: string): string {
+  const inst = typeof d === "string" ? new Date(d) : d;
+  const p = tzParts(inst, tz);
+  const h = p.h % 12 === 0 ? 12 : p.h % 12;
+  return `${h}:${pad(p.mi)} ${p.h < 12 ? "am" : "pm"}`;
+}
+
+/** A short name for a zone: "IST" for India, otherwise what Intl gives ("GMT+4"). */
+export function tzLabel(tz: string): string {
+  if (tz === "Asia/Kolkata" || tz === "Asia/Calcutta") return "IST";
+  try {
+    const p = new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "short" }).formatToParts(new Date());
+    return p.find((x) => x.type === "timeZoneName")?.value ?? tz;
+  } catch {
+    return tz;
+  }
+}
+
+/** A real calendar day ("2026-02-31" is not), from today in tz up to two years ahead. */
+export function isFutureDate(ds: string, tz: string, now = new Date()): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ds)) return false;
+  const [y, m, d] = ds.split("-").map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d));
+  if (t.getUTCFullYear() !== y || t.getUTCMonth() !== m - 1 || t.getUTCDate() !== d) return false;
+  const today = localDate(now, tz);
+  return ds >= today && ds <= addDays(today, 730);
+}

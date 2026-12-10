@@ -4,13 +4,15 @@
 import { withSystem, pgCode, type Q } from "./db";
 import { laneForWrite, hoursOf, type LaneRow, type ServiceRow } from "./lane";
 import { generateSlots, blockedRange, type Taken } from "./slots";
-import { addDays, localDate, zonedToUtc, fmtInTz } from "./time";
+import { addDays, localDate, zonedToUtc, fmtDate, fmtTime, tzLabel, isFutureDate } from "./time";
 import { intervalsFor } from "./status";
 import { rand, senderHash, signToken, ipHash } from "./crypto";
 import { queueMail, isEmail } from "./email";
 import { icsFile, rupees, orderCode, type Line } from "./money";
 import type { LaneDoc } from "./doc";
 import type { Gate } from "./ratelimit";
+import { isValidContact, CONTACT_ERROR } from "./contact";
+import { MSG } from "./messages";
 
 export class HttpError extends Error {
   constructor(
@@ -23,7 +25,8 @@ export class HttpError extends Error {
   }
 }
 
-export const baseUrl = () => process.env.PUBLIC_URL ?? (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "http://localhost:3690");
+export { baseUrl } from "./url";
+import { baseUrl } from "./url";
 
 async function publishedDoc(q: Q, lane: LaneRow): Promise<LaneDoc> {
   const v = await q.query<{ doc: LaneDoc }>("select doc from lane_versions where id = $1", [lane.published_version_id]);
@@ -33,10 +36,9 @@ async function ownerEmail(q: Q, ownerId: string) {
   const r = await q.query<{ email: string; is_demo: boolean }>("select email, is_demo from owners where id = $1", [ownerId]);
   return r[0];
 }
-/** WhatsApp number or email: the same rule the forms use. */
-export const CONTACT_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$|^\+?[\d\s-]{8,15}$/;
+/** WhatsApp number or email: the same rule the forms use (lib/contact.ts). */
 export function assertContact(c: string) {
-  if (!CONTACT_RE.test(c.trim())) throw new HttpError(400, "contact", "Email ya WhatsApp number likho", { field: "contact" });
+  if (!isValidContact(c)) throw new HttpError(400, "contact", CONTACT_ERROR, { field: "contact" });
 }
 
 /** Conversions are counted here, inside the write that made them, never from a browser beacon. */
@@ -54,37 +56,53 @@ async function assertNotBlocked(q: Q, lane: LaneRow, sh: string, demoSid: string
   const b = lane.is_demo
     ? await q.query("select 1 from blocked_senders where lane_id = $1 and sender_hash = $2 and demo_sid = $3", [lane.id, sh, demoSid ?? "-"])
     : await q.query("select 1 from blocked_senders where lane_id = $1 and sender_hash = $2 and demo_sid is null", [lane.id, sh]);
-  if (b.length) throw new HttpError(403, "blocked", "Is galli ne aapki chit band ki hai");
+  if (b.length) throw new HttpError(403, "blocked", "This shop is not taking messages from you.");
 }
 async function requireLane(q: Q, handle: string) {
   const lane = await laneForWrite(q, handle);
-  if (!lane) throw new HttpError(404, "no_lane", "Yeh galli nahi mili");
+  if (!lane) throw new HttpError(404, "no_lane", MSG.noShop);
   return lane;
 }
 
-async function takenFor(q: Q, resourceId: string, from: Date, to: Date): Promise<Taken[]> {
-  const rows = await q.query<{ seat: number; s: Date; e: Date }>(
-    `select seat, lower(blocked) as s, upper(blocked) as e from bookings
-      where resource_id = $1 and status in ('hold','pending','confirmed')
-        and (status <> 'hold' or expires_at > now())
-        and blocked && tstzrange($2, $3)`,
-    [resourceId, from.toISOString(), to.toISOString()],
-  );
-  return rows.map((r) => ({ seat: r.seat, start: new Date(r.s).getTime(), end: new Date(r.e).getTime() }));
+/**
+ * The demo scope of a taken-read: real lanes read only real bookings (''), a demo visitor reads only their own
+ * session's bookings, and a demo visitor with no session yet reads none ('-', which no row carries).
+ */
+export function bookingScope(lane: { is_demo: boolean }, demoSid: string | null) {
+  return lane.is_demo ? (demoSid ?? "-") : "";
 }
 
-export async function slotsFor(handle: string, serviceId: string, date: string) {
+/** Active bookings on a resource in a time window, within one demo scope (see bookingScope). */
+export async function takenFor(q: Q, resourceId: string, from: Date, to: Date, scope: string): Promise<Taken[]> {
+  const rows = await q.query<{ seat: number; s: Date; e: Date; service_id: string; slot_s: Date }>(
+    `select seat, lower(blocked) as s, upper(blocked) as e, service_id, lower(slot) as slot_s from bookings
+      where resource_id = $1 and status in ('hold','pending','confirmed')
+        and (status <> 'hold' or expires_at > now())
+        and blocked && tstzrange($2, $3)
+        and coalesce(demo_sid, '') = $4`,
+    [resourceId, from.toISOString(), to.toISOString(), scope],
+  );
+  return rows.map((r) => ({
+    seat: r.seat,
+    start: new Date(r.s).getTime(),
+    end: new Date(r.e).getTime(),
+    service: r.service_id,
+    slotStart: new Date(r.slot_s).getTime(),
+  }));
+}
+
+export async function slotsFor(handle: string, serviceId: string, date: string, demoSid: string | null = null) {
   return withSystem(async (q) => {
     const lane = await requireLane(q, handle);
     const svc = (await q.query<ServiceRow>("select * from services where id = $1 and lane_id = $2 and active", [serviceId, lane.id]))[0];
-    if (!svc) throw new HttpError(404, "no_service", "Service nahi mili");
+    if (!svc) throw new HttpError(404, "no_service", "This service is no longer offered. Please refresh the page.");
     const h = { tz: lane.tz, ...(await hoursOf(q, lane.id)) };
     const dayStart = zonedToUtc(date, 0, lane.tz);
     const dayEnd = zonedToUtc(addDays(date, 1), 0, lane.tz);
-    const taken = await takenFor(q, svc.resource_id, new Date(dayStart.getTime() - 6 * 3600000), new Date(dayEnd.getTime() + 6 * 3600000));
+    const taken = await takenFor(q, svc.resource_id, new Date(dayStart.getTime() - 6 * 3600000), new Date(dayEnd.getTime() + 6 * 3600000), bookingScope(lane, demoSid));
     const slots = generateSlots(h, svc, date, new Date(), taken);
-    // every hook on the rail, including taken ones, so the rail can show filled brass tokens
-    const all = generateSlots(h, { ...svc, capacity: 1_000_000 }, date, new Date(), []).map((s) => {
+    // every bookable time of the day, including full ones, so the picker can show them as "Full"
+    const all = generateSlots(h, svc, date, new Date(), []).map((s) => {
       const free = slots.find((f) => f.start === s.start);
       return { start: s.start, end: s.end, seatsLeft: free?.seatsLeft ?? 0 };
     });
@@ -96,20 +114,21 @@ export async function createHold(handle: string, serviceId: string, startIso: st
   return withSystem(async (q) => {
     const lane = await requireLane(q, handle);
     const svc = (await q.query<ServiceRow>("select * from services where id = $1 and lane_id = $2 and active", [serviceId, lane.id]))[0];
-    if (!svc) throw new HttpError(404, "no_service", "Service nahi mili");
+    if (!svc) throw new HttpError(404, "no_service", "This service is no longer offered. Please refresh the page.");
     const start = new Date(startIso);
-    if (isNaN(start.getTime())) throw new HttpError(400, "bad_time", "Time samajh nahi aaya");
+    if (isNaN(start.getTime())) throw new HttpError(400, "bad_time", MSG.pickTime);
     // expired holds go first: expiry needs no cron
     await q.query("delete from bookings where resource_id = $1 and status = 'hold' and expires_at < now()", [svc.resource_id]);
     const h = { tz: lane.tz, ...(await hoursOf(q, lane.id)) };
     const date = localDate(start, lane.tz);
-    const valid = generateSlots(h, { ...svc, capacity: 1_000_000 }, date, new Date(), []).some((s) => s.start === start.toISOString());
-    if (!valid) throw new HttpError(400, "not_a_slot", "Yeh slot list mein nahi hai");
+    const valid = generateSlots(h, svc, date, new Date(), []).some((s) => s.start === start.toISOString());
+    if (!valid) throw new HttpError(400, "not_a_slot", "That time is not available. Please choose another time.");
     // rate tokens are spent only on a request that could become a booking
     await gate?.(q, null);
     const { s, e } = blockedRange(start.getTime(), svc);
     const end = new Date(start.getTime() + svc.minutes * 60000);
     const token = rand(18);
+    const sid = lane.is_demo ? (demoSid ?? "-") : null;
     for (let seat = 1; seat <= svc.capacity; seat++) {
       await q.query("savepoint seat_try");
       try {
@@ -117,7 +136,7 @@ export async function createHold(handle: string, serviceId: string, startIso: st
           `insert into bookings (lane_id, owner_id, service_id, resource_id, seat, slot, blocked, status, expires_at, hold_token, demo_sid)
            values ($1,$2,$3,$4,$5,tstzrange($6,$7),tstzrange($8,$9),'hold', now() + interval '10 minutes', $10, $11)
            returning id, expires_at`,
-          [lane.id, lane.owner_id, svc.id, svc.resource_id, seat, start.toISOString(), end.toISOString(), s.toISOString(), e.toISOString(), token, lane.is_demo ? demoSid : null],
+          [lane.id, lane.owner_id, svc.id, svc.resource_id, seat, start.toISOString(), end.toISOString(), s.toISOString(), e.toISOString(), token, sid],
         );
         await q.query("release savepoint seat_try");
         await metric(q, lane, "counter", "hold");
@@ -125,13 +144,18 @@ export async function createHold(handle: string, serviceId: string, startIso: st
       } catch (err) {
         await q.query("rollback to savepoint seat_try");
         if (pgCode(err) !== "23P01") throw err;
+        // another service, or another batch start, holds this time: no seat number can change that
+        const c = (err as { constraint?: string }).constraint;
+        if (c && c !== "no_double_booking") break;
       }
     }
-    // name the next free hook so the refusal can say where to go
-    const later = generateSlots(h, svc, date, new Date(), await takenFor(q, svc.resource_id, zonedToUtc(date, 0, lane.tz), zonedToUtc(addDays(date, 1), 0, lane.tz))).find(
+    // name the next free time so the refusal can say where to go
+    const day0 = zonedToUtc(date, 0, lane.tz);
+    const later = generateSlots(h, svc, date, new Date(), await takenFor(q, svc.resource_id, new Date(day0.getTime() - 6 * 3600000), new Date(zonedToUtc(addDays(date, 1), 0, lane.tz).getTime() + 6 * 3600000), bookingScope(lane, demoSid))).find(
       (x) => x.start > start.toISOString(),
     );
-    throw new HttpError(409, "slot_full", "Yeh slot abhi kisi aur ne le liya", { next: later?.start ?? null });
+    const msg = later ? `This time was just taken. The next free time is ${fmtTime(new Date(later.start), lane.tz)}.` : "This time was just taken. Please choose another day.";
+    throw new HttpError(409, "slot_full", msg, { next: later?.start ?? null });
   });
 }
 
@@ -150,7 +174,7 @@ export async function confirmHold(
       [o.holdToken, lane.id],
     );
     const svc = svcRow[0];
-    if (!svc) throw new HttpError(410, "hold_expired", "Token ka time khatam ho gaya, dobara slot chuno");
+    if (!svc) throw new HttpError(410, "hold_expired", MSG.holdExpired);
     await assertNotBlocked(q, lane, sh, svc.b_demo);
     await gate?.(q, sh);
     const publicToken = rand(18);
@@ -164,10 +188,10 @@ export async function confirmHold(
     );
     await metric(q, lane, "counter", "booked");
     if (o.replaces) {
-      // reschedule: the old booking is cancelled in the same transaction as the new one is made
+      // reschedule: the old booking is cancelled in the same transaction as the new one is made, and points forward
       await q.query(
-        "update bookings set status = 'cancelled', updated_at = now() where public_token = $1 and lane_id = $2 and status in ('pending','confirmed')",
-        [o.replaces, lane.id],
+        "update bookings set status = 'cancelled', replaced_by = $3, updated_at = now() where public_token = $1 and lane_id = $2 and status in ('pending','confirmed')",
+        [o.replaces, lane.id, svc.b_id],
       );
     }
     const doc = await publishedDoc(q, lane);
@@ -176,15 +200,15 @@ export async function confirmHold(
     const url = `${baseUrl()}/c/${publicToken}`;
     const ics = icsFile({ uid: publicToken, start, end, title: `${svc.name.en}, ${doc.name}`, where: doc.contact.address, url });
     if (!lane.is_demo) {
-      const when = fmtInTz(start, lane.tz, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+      const when = `${fmtDate(start, lane.tz)}, ${fmtTime(start, lane.tz)} ${tzLabel(lane.tz)}`;
       if (isEmail(o.contact)) {
         await queueMail(q, {
           laneId: lane.id,
           ownerId: lane.owner_id,
           to: o.contact.trim(),
           kind: "booking",
-          subject: `${status === "confirmed" ? "Slot pakka" : "Slot request sent"}: ${svc.name.en}, ${when}`,
-          text: `${doc.name}\n${svc.name.en}\n${when} (${lane.tz})\nStatus: ${status === "confirmed" ? "Pakka (confirmed)" : "Pending, the owner will confirm"}\n\nSee it: ${url}\nReschedule: ${baseUrl()}/b/${publicToken}/reschedule\nCancel: ${baseUrl()}/b/${publicToken}/cancel`,
+          subject: `${status === "confirmed" ? "Booking confirmed" : "Booking request sent"}: ${svc.name.en}, ${when}`,
+          text: `${doc.name}\n${svc.name.en}\n${when}\nStatus: ${status === "confirmed" ? "Confirmed" : "Waiting for the shop to confirm"}\n\nSee it: ${url}\nReschedule: ${baseUrl()}/b/${publicToken}/reschedule\nCancel: ${baseUrl()}/b/${publicToken}/cancel`,
           ics,
         });
       }
@@ -196,7 +220,7 @@ export async function confirmHold(
           to: oe.email,
           kind: "owner-booking",
           subject: `New booking: ${o.name}, ${svc.name.en}, ${when}`,
-          text: `${o.name} booked ${svc.name.en} for ${when}.\nStatus: ${status}.\nOpen the Galla: ${baseUrl()}/studio/${lane.id}/galla`,
+          text: `${o.name} booked ${svc.name.en} for ${when}.\nStatus: ${status}.\nOpen your inbox: ${baseUrl()}/studio/${lane.id}/galla`,
         });
       }
     }
@@ -225,7 +249,7 @@ export function pickupDays(h: { tz: string; hours: { weekday: number; opens: str
 export const PER_SENDER_MAX = 5;
 /** An order nobody confirmed or marked paid gives its stock back after this long. */
 export const UNPAID_HOURS = { real: 12, demo: 2 };
-export const EXPIRED_PREFIX = "Samay khatam";
+export const EXPIRED_PREFIX = "Not confirmed in time";
 
 /**
  * Orders that were never confirmed or marked paid release their stock and close, so nobody can sit on a
@@ -253,8 +277,8 @@ export async function releaseStaleOrders(q: Q, laneId: string | null) {
       laneId,
       UNPAID_HOURS.demo,
       UNPAID_HOURS.real,
-      `${EXPIRED_PREFIX}: ${UNPAID_HOURS.real} ghante mein pakka nahi hua, stock wapas gaya`,
-      `${EXPIRED_PREFIX}: ${UNPAID_HOURS.demo} ghante mein pakka nahi hua, stock wapas gaya`,
+      `${EXPIRED_PREFIX}: the shop did not confirm within ${UNPAID_HOURS.real} hours, so the order was cancelled`,
+      `${EXPIRED_PREFIX}: the shop did not confirm within ${UNPAID_HOURS.demo} hours, so the order was cancelled`,
     ],
   );
   return r[0]?.n ?? 0;
@@ -285,20 +309,20 @@ export async function createOrder(
     const sh = await senderHash(o.contact);
     await assertNotBlocked(q, lane, sh, sid);
     const h = { tz: lane.tz, ...(await hoursOf(q, lane.id)) };
-    if (!pickupDays(h).includes(o.pickupDay)) throw new HttpError(400, "bad_day", "Us din pickup nahi hai");
+    if (!pickupDays(h).includes(o.pickupDay)) throw new HttpError(400, "bad_day", MSG.badDay);
     const ids = o.lines.map((l) => l.item_id);
     const items = await q.query<{ id: string; name: { en: string }; price_paise: number; daily_cap: number | null }>(
       "select id, name, price_paise, daily_cap from menu_items where lane_id = $1 and active and id = any($2::uuid[])",
       [lane.id, ids],
     );
-    if (items.length !== new Set(ids).size) throw new HttpError(400, "bad_item", "Menu badal gaya, page refresh karo");
+    if (items.length !== new Set(ids).size) throw new HttpError(400, "bad_item", "The menu has changed. Please refresh the page.");
     for (const l of o.lines) {
       const it = items.find((i) => i.id === l.item_id)!;
       if (it.daily_cap === null) continue;
       const limit = Math.min(it.daily_cap, PER_SENDER_MAX);
       const mine = await heldQty(q, lane.id, o.pickupDay, it.id, { sender: sh, demoSid: sid });
       if (mine + l.qty > limit)
-        throw new HttpError(400, "per_sender", mine ? `${it.name.en}: ek din mein ek insaan ${limit} tak le sakta hai, aapke ${mine} pehle se hain` : `${it.name.en}: ek order mein ${limit} tak`, { field: "qty", max: Math.max(0, limit - mine) });
+        throw new HttpError(400, "per_sender", mine ? `${it.name.en}: you can order up to ${limit} per day, and you already have ${mine}.` : `${it.name.en}: you can order up to ${limit} of this item per day.`, { field: "qty", max: Math.max(0, limit - mine) });
     }
     await releaseStaleOrders(q, lane.id);
     await gate?.(q, sh);
@@ -310,7 +334,7 @@ export async function createOrder(
         const held = await heldQty(q, lane.id, o.pickupDay, it.id, { demoSid: sid ?? "-" });
         if (held + l.qty > it.daily_cap) {
           const left = Math.max(0, it.daily_cap - held);
-          throw new HttpError(409, "stock", `${it.name.en}: sirf ${left} bache`, { item: it.id, left });
+          throw new HttpError(409, "stock", left ? `${it.name.en}: only ${left} left for that day.` : `${it.name.en} is sold out for that day.`, { item: it.id, left });
         }
       } else if (it.daily_cap !== null) {
         await q.query("insert into item_day_stock (item_id, day, owner_id, sold, cap) values ($1,$2,$3,0,$4) on conflict do nothing", [it.id, o.pickupDay, lane.owner_id, it.daily_cap]);
@@ -320,7 +344,8 @@ export async function createOrder(
         );
         if (!up.length) {
           const left = await q.query<{ left: number }>("select cap - sold as left from item_day_stock where item_id = $1 and day = $2", [it.id, o.pickupDay]);
-          throw new HttpError(409, "stock", `${it.name.en}: sirf ${left[0]?.left ?? 0} bache`, { item: it.id, left: left[0]?.left ?? 0 });
+          const n = Math.max(0, left[0]?.left ?? 0);
+          throw new HttpError(409, "stock", n ? `${it.name.en}: only ${n} left for that day.` : `${it.name.en} is sold out for that day.`, { item: it.id, left: n });
         }
       }
       lines.push({ item_id: it.id, name: it.name.en, qty: l.qty, price_paise: it.price_paise });
@@ -346,7 +371,7 @@ export async function createOrder(
           to: o.contact.trim(),
           kind: "order",
           subject: `Order ${orderCode(publicToken)} sent to ${doc.name}`,
-          text: `${lines.map((l) => `${l.qty} x ${l.name}`).join("\n")}\nTotal ${rupees(total)}\nPickup ${o.pickupDay}\n\nPayment is confirmed only when ${doc.name} marks it received.\nStatus: ${url}`,
+          text: `${lines.map((l) => `${l.qty} x ${l.name}`).join("\n")}\nTotal ${rupees(total)}\nPickup ${fmtDate(o.pickupDay)}\n\nPayment is confirmed only when ${doc.name} marks it received.\nStatus: ${url}`,
         });
       const oe = await ownerEmail(q, lane.owner_id);
       if (oe && !oe.is_demo)
@@ -356,7 +381,7 @@ export async function createOrder(
           to: oe.email,
           kind: "owner-order",
           subject: `New order ${orderCode(publicToken)}: ${rupees(total)} from ${o.name}`,
-          text: `${lines.map((l) => `${l.qty} x ${l.name}`).join("\n")}\nPickup ${o.pickupDay}\nGalla: ${baseUrl()}/studio/${lane.id}/galla`,
+          text: `${lines.map((l) => `${l.qty} x ${l.name}`).join("\n")}\nPickup ${fmtDate(o.pickupDay)}\nInbox: ${baseUrl()}/studio/${lane.id}/galla`,
         });
     }
     return { publicToken, total, replay: false };
@@ -378,28 +403,28 @@ export async function createEnquiry(
       const v = o.fields[f.key];
       const empty = v === undefined || v === null || String(v).trim() === "";
       if (empty) {
-        if (f.required) throw new HttpError(400, "missing", `${f.label} likhna zaroori hai`, { field: f.key });
+        if (f.required) throw new HttpError(400, "missing", f.key === "name" ? MSG.name : f.key === "contact" ? CONTACT_ERROR : `Please fill in: ${f.label}.`, { field: f.key });
         continue;
       }
       if (f.type === "count") {
         const n = Number(v);
-        if (!Number.isInteger(n) || n < 0 || n > 999) throw new HttpError(400, "bad", `${f.label}: number likho`, { field: f.key });
+        if (!Number.isInteger(n) || n < 0 || n > 999) throw new HttpError(400, "bad", `${f.label}: please enter a number.`, { field: f.key });
         clean[f.key] = n;
       } else if (f.type === "chips") {
-        if (!f.options?.includes(String(v))) throw new HttpError(400, "bad", `${f.label}: list se chuno`, { field: f.key });
+        if (!f.options?.includes(String(v))) throw new HttpError(400, "bad", `${f.label}: please choose one of the options.`, { field: f.key });
         clean[f.key] = String(v);
       } else if (f.type === "date") {
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(String(v))) throw new HttpError(400, "bad", `${f.label}: date chuno`, { field: f.key });
+        if (!isFutureDate(String(v), lane.tz)) throw new HttpError(400, "bad", `${f.label}: please choose a date from today up to 2 years ahead.`, { field: f.key });
         clean[f.key] = String(v);
       } else {
         const s = String(v).trim();
-        if (s.length > (f.type === "long" ? 2000 : 200)) throw new HttpError(400, "bad", `${f.label} bahut lamba hai`, { field: f.key });
+        if (s.length > (f.type === "long" ? 2000 : 200)) throw new HttpError(400, "bad", `${f.label} is too long. Please shorten it.`, { field: f.key });
         clean[f.key] = s;
       }
     }
     if (typeof o.fields.about === "string" && o.fields.about.trim()) clean.about = o.fields.about.trim().slice(0, 160);
     const contact = String(clean.contact ?? "");
-    if (!contact) throw new HttpError(400, "missing", "WhatsApp ya email zaroori hai", { field: "contact" });
+    if (!contact) throw new HttpError(400, "missing", CONTACT_ERROR, { field: "contact" });
     assertContact(contact);
     const sid = lane.is_demo ? o.demoSid : null;
     const sh = await senderHash(contact);
@@ -425,10 +450,10 @@ export async function createEnquiry(
           ownerId: lane.owner_id,
           to: oe.email,
           kind: "owner-chit",
-          subject: `New chit from ${clean.name ?? "a visitor"}`,
+          subject: `New question from ${clean.name ?? "a visitor"}`,
           text: `${Object.entries(clean)
             .map(([k, v]) => `${k}: ${v}`)
-            .join("\n")}\n\nReply from the Galla: ${baseUrl()}/studio/${lane.id}/galla`,
+            .join("\n")}\n\nReply from your inbox: ${baseUrl()}/studio/${lane.id}/galla`,
         });
     }
     return { publicToken, replay: false };
@@ -441,27 +466,27 @@ export async function subscribe(handle: string, email: string, ip: string, demoS
     await gate?.(q, await senderHash(email));
     const r = await q.query<{ id: string; status: string }>(
       `insert into subscribers (lane_id, owner_id, email, status, demo_sid) values ($1,$2,$3,'pending',$4)
-       on conflict (lane_id, lower(email)) do update set
+       on conflict (lane_id, lower(email), coalesce(demo_sid, '')) do update set
          status = case when subscribers.status = 'unsubscribed' then 'pending' else subscribers.status end,
          updated_at = now()
        returning id, status`,
-      [lane.id, lane.owner_id, email.trim(), lane.is_demo ? demoSid : null],
+      [lane.id, lane.owner_id, email.trim(), lane.is_demo ? (demoSid ?? "-") : null],
     );
     const sub = r[0];
     if (sub.status !== "confirmed") await metric(q, lane, "postbox", "subscribed");
     await q.query("insert into consents (subscriber_id, owner_id, action, ip_hash, form_version) values ($1,$2,'requested',$3,'postbox-v1')", [sub.id, lane.owner_id, await ipHash(ip)]);
-    if (sub.status === "confirmed") return { status: "confirmed" as const, confirmUrl: null };
+    // the reply is the same whether or not the address was already signed up, so it reveals nothing
     const tok = await signToken({ s: sub.id, a: "confirm" }, 7);
     const confirmUrl = `${baseUrl()}/n/confirm/${tok}`;
     const doc = await publishedDoc(q, lane);
-    if (!lane.is_demo) {
+    if (!lane.is_demo && sub.status !== "confirmed") {
       await queueMail(q, {
         laneId: lane.id,
         ownerId: lane.owner_id,
         to: email.trim(),
         kind: "optin",
-        subject: `Confirm: postcards from ${doc.name}`,
-        text: `Someone (hopefully you) asked for postcards from ${doc.name}.\nConfirm here: ${confirmUrl}\n\nIf it was not you, ignore this email and nothing happens.`,
+        subject: `Confirm: email updates from ${doc.name}`,
+        text: `Someone (hopefully you) asked for email updates from ${doc.name}.\nConfirm here: ${confirmUrl}\n\nIf it was not you, ignore this email and nothing happens.`,
       });
     }
     return { status: "pending" as const, confirmUrl: lane.is_demo ? confirmUrl : null };

@@ -1,4 +1,5 @@
 import { createEnquiry, HttpError } from "@/lib/visitor";
+import { MSG } from "@/lib/messages";
 import { json, route } from "@/lib/http";
 import { clientIp, floodOk, laneBusyAlert, turnstileOk, visitorGate } from "@/lib/ratelimit";
 import { withSystem } from "@/lib/db";
@@ -15,34 +16,34 @@ function sniff(b: Buffer): string | null {
 // Multipart: scene, idem, fields (JSON), optional file (1 MB, type checked by magic bytes, not the extension).
 export const POST = route(async (req: Request, { params }: { params: Promise<{ handle: string }> }) => {
   const { handle } = await params;
-  if (!(await floodOk(req))) throw new HttpError(429, "rate", "Bahut zyada koshish. Thodi der baad try karo.");
+  if (!(await floodOk(req))) throw new HttpError(429, "rate", MSG.rate);
   let fd: FormData;
   try {
     fd = await req.formData();
   } catch {
-    throw new HttpError(400, "bad_form", "Form samajh nahi aaya");
+    throw new HttpError(400, "bad_form", MSG.server);
   }
-  if (fd.get("website")) throw new HttpError(400, "spam", "Nahi hua");
+  if (fd.get("website")) throw new HttpError(400, "spam", MSG.server);
   const scene = String(fd.get("scene") ?? "gate").slice(0, 20);
   const idem = String(fd.get("idem") ?? "");
-  if (!/^[\w-]{8,64}$/.test(idem)) throw new HttpError(400, "idem", "Request id missing");
+  if (!/^[\w-]{8,64}$/.test(idem)) throw new HttpError(400, "idem", MSG.server);
   let fields: Record<string, string | number>;
   try {
     fields = JSON.parse(String(fd.get("fields") ?? "{}"));
     if (typeof fields !== "object" || fields === null || Array.isArray(fields)) throw new Error();
   } catch {
-    throw new HttpError(400, "bad_fields", "Chit samajh nahi aayi");
+    throw new HttpError(400, "bad_fields", MSG.server);
   }
   const lane = (await withSystem((q) => q.query<{ id: string; is_demo: boolean }>("select id, is_demo from lanes where handle = $1", [handle])))[0];
-  if (!lane) throw new HttpError(404, "no_lane", "Yeh galli nahi mili");
-  if (!(await turnstileOk(String(fd.get("turnstile") ?? "") || undefined, clientIp(req)))) throw new HttpError(403, "turnstile", "Bot check fail hua");
+  if (!lane) throw new HttpError(404, "no_lane", MSG.noShop);
+  if (!(await turnstileOk(String(fd.get("turnstile") ?? "") || undefined, clientIp(req)))) throw new HttpError(403, "turnstile", "We could not check that you are not a bot. Please refresh the page and try again.");
   let file: { data: Buffer; mime: string } | null = null;
   const f = fd.get("file");
   if (f && typeof f !== "string" && f.size > 0) {
-    if (f.size > 1048576) throw new HttpError(413, "too_big", "File 1 MB se badi hai", { field: "file" });
+    if (f.size > 1048576) throw new HttpError(413, "too_big", "That file is bigger than 1 MB. Please choose a smaller one.", { field: "file" });
     const data = Buffer.from(await f.arrayBuffer());
     const mime = sniff(data);
-    if (!mime) throw new HttpError(415, "type", "Sirf JPG, PNG, WebP ya PDF", { field: "file" });
+    if (!mime) throw new HttpError(415, "type", "Please attach a JPG, PNG, WebP or PDF file.", { field: "file" });
     file = { data, mime };
   }
   let r: Awaited<ReturnType<typeof createEnquiry>>;

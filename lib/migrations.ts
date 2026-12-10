@@ -479,4 +479,45 @@ alter table blocked_senders drop constraint if exists blocked_senders_pkey;
 create unique index if not exists blocked_senders_scope on blocked_senders (lane_id, sender_hash, coalesce(demo_sid, ''));
 `,
   },
+  {
+    name: "0007_bookings_scope",
+    sql: `
+-- Demo bookings are throwaway rows (the tick sweeps them daily), and expired holds no longer hold anything.
+-- Both go before the new constraints, which also count expired holds.
+delete from bookings where demo_sid is not null;
+delete from bookings where status = 'hold' and expires_at < now();
+-- one teacher, one time: a demo session only ever collides with its own bookings, never with those of other visitors
+alter table bookings drop constraint if exists no_double_booking;
+alter table bookings add constraint no_double_booking exclude using gist
+  (resource_id with =, (coalesce(demo_sid, '')) with =, seat with =, blocked with &&)
+  where (status in ('hold','pending','confirmed'));
+-- two different services never overlap on one resource (a trial class and a group class at the same time)
+alter table bookings add constraint one_service_at_a_time exclude using gist
+  (resource_id with =, (coalesce(demo_sid, '')) with =, service_id with <>, blocked with &&)
+  where (status in ('hold','pending','confirmed'));
+-- overlapping bookings of one service must be the same batch: the same start time
+alter table bookings add constraint one_batch_start exclude using gist
+  (resource_id with =, (coalesce(demo_sid, '')) with =, (lower(slot)) with <>, blocked with &&)
+  where (status in ('hold','pending','confirmed'));
+-- a rescheduled booking points at the booking that replaced it, so its old ticket can link forward
+alter table bookings add column if not exists replaced_by uuid;
+-- one sign-up per email per demo session, so two visitors trying the same address never see each other
+drop index if exists subscribers_lane_email;
+create unique index subscribers_lane_email on subscribers (lane_id, lower(email), coalesce(demo_sid, ''));
+-- a reply never confirmed an order: orders moved to replied by the old reply action go back to read
+update chits set status = 'read', updated_at = now() where kind = 'order' and status = 'replied';
+-- archiving an unconfirmed, unpaid order now declines it and gives its stock back. Old ones get the same.
+with x as (
+  select id, lines, pickup_day from chits
+   where kind = 'order' and status = 'archived' and paid_marked_at is null and demo_sid is null and lines is not null and pickup_day is not null
+), back as (
+  update item_day_stock st set sold = greatest(0, st.sold - agg.qty)
+    from (select (ln->>'item_id')::uuid as item_id, x.pickup_day as day, sum((ln->>'qty')::int) as qty
+            from x, jsonb_array_elements(x.lines) ln group by 1, 2) agg
+   where st.item_id = agg.item_id and st.day = agg.day
+  returning 1
+)
+update chits c set status = 'declined', decline_reason = 'Closed by the shop', updated_at = now() from x where c.id = x.id;
+`,
+  },
 ];

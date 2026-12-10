@@ -3,17 +3,17 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { withSystem } from "@/lib/db";
-import { fmtInTz } from "@/lib/time";
+import { fmtDate, fmtTime, tzLabel } from "@/lib/time";
 import { orderCode, rupees, upiLink, UPI_RE } from "@/lib/money";
 import type { LaneDoc } from "@/lib/doc";
 import { triadVars } from "@/lib/palette";
 import { dna } from "@/lib/dna";
 import { HANDLE_RE, revalidateLane } from "@/lib/lane";
 import { emailLive } from "@/lib/email";
-import { EXPIRED_PREFIX } from "@/lib/visitor";
+import { EXPIRED_PREFIX, UNPAID_HOURS } from "@/lib/visitor";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Aapki chit", robots: { index: false } };
+export const metadata: Metadata = { title: "Your order or booking", robots: { index: false } };
 
 type Chit = {
   kind: "chit";
@@ -38,7 +38,24 @@ type Chit = {
   pt: string;
   replies: { body: string; created_at: string }[];
 };
-type Booking = { kind: "booking"; id: string; status: string; slot_s: string; slot_e: string; service: string; visitor_name: string; created_at: string; handle: string; tz: string; doc: LaneDoc; is_demo: boolean; shared: boolean };
+type Booking = {
+  kind: "booking";
+  id: string;
+  status: string;
+  slot_s: string;
+  slot_e: string;
+  service: string;
+  visitor_name: string;
+  created_at: string;
+  handle: string;
+  tz: string;
+  doc: LaneDoc;
+  is_demo: boolean;
+  shared: boolean;
+  /** after a reschedule: the new booking's link (the share link when this page was opened through one) and start */
+  moved_token: string | null;
+  moved_s: string | null;
+};
 
 async function load(token: string): Promise<Chit | Booking | null> {
   if (!/^[\w-]{16,40}$/.test(token)) return null;
@@ -55,8 +72,10 @@ async function load(token: string): Promise<Chit | Booking | null> {
     }
     const b = await q.query<Omit<Booking, "kind">>(
       `select b.id, b.status, lower(b.slot) as slot_s, upper(b.slot) as slot_e, s.name->>'en' as service, b.visitor_name, b.created_at, l.handle, l.tz, v.doc, l.is_demo,
-              b.public_token is distinct from $1 as shared
+              b.public_token is distinct from $1 as shared,
+              case when b.public_token is distinct from $1 then nb.share_token else nb.public_token end as moved_token, lower(nb.slot) as moved_s
          from bookings b join services s on s.id = b.service_id join lanes l on l.id = b.lane_id join lane_versions v on v.id = l.published_version_id
+         left join bookings nb on nb.id = b.replaced_by and nb.status in ('pending','confirmed','done')
         where b.public_token = $1 or b.share_token = $1`,
       [token],
     );
@@ -64,8 +83,6 @@ async function load(token: string): Promise<Chit | Booking | null> {
   });
 }
 
-/** "Sun, 29 Nov" for a plain YYYY-MM-DD pickup day. */
-const fmtDay = (d: string) => new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${d}T12:00:00Z`));
 
 function Gone({ title, line, handle }: { title: string; line: string; handle?: string }) {
   return (
@@ -75,11 +92,11 @@ function Gone({ title, line, handle }: { title: string; line: string; handle?: s
       <div className="mt-6 flex flex-wrap gap-3">
         {handle && (
           <a className="cta" href={`/w/${handle}`}>
-            Galli pe wapas
+            Back to the shop
           </a>
         )}
         <a className="cta cta-ghost" href="/">
-          Apni Galli
+          Apni Galli home
         </a>
       </div>
     </main>
@@ -90,18 +107,19 @@ export default async function ChitStatus({ params, searchParams }: { params: Pro
   const { token } = await params;
   const sp = await searchParams;
   const back = sp.h && HANDLE_RE.test(sp.h) ? sp.h : undefined;
-  if (sp.deleted) return <Gone title="Chit mita di" line="Aapki chit, uske jawab aur attachment database se hata diye gaye." handle={back} />;
+  if (sp.deleted) return <Gone title="Deleted" line="Your message, its replies and any attachment have been removed from our database." handle={back} />;
   const x = await load(token);
   if (!x) notFound();
   const d = dna(x.doc.seed, x.doc.pins);
   const mail = emailLive() && !x.is_demo;
+  const tzNote = tzLabel(x.tz);
 
   async function del(f: FormData) {
     "use server";
-    // A visitor can erase their own chit (DPDP / GDPR), and must type MITAO to do it. An open chit goes
+    // A visitor can erase their own message or order (DPDP / GDPR), and must type DELETE to do it. An open one goes
     // completely. A confirmed, paid or finished order is the seller's record of a sale: its name, contact
     // and note are wiped, but the order, its total and its payment stamp stay, and its stock never comes back.
-    if (String(f.get("confirm") ?? "").trim().toUpperCase() !== "MITAO") redirect(`/c/${token}?confirm=1#mitao`);
+    if (String(f.get("confirm") ?? "").trim().toUpperCase() !== "DELETE") redirect(`/c/${token}?confirm=1#erase`);
     const out = await withSystem(async (q) => {
       const c = await q.query<{ id: string; kind: string; lines: { item_id: string; qty: number }[] | null; pickup_day: string | null; status: string; paid: boolean; handle: string; is_demo: boolean }>(
         `select c.id, c.kind, c.lines, to_char(c.pickup_day,'YYYY-MM-DD') as pickup_day, c.status, c.paid_marked_at is not null as paid, l.handle, l.is_demo
@@ -113,7 +131,7 @@ export default async function ChitStatus({ params, searchParams }: { params: Pro
       const keep = ch.paid || ["confirmed", "paid", "done"].includes(ch.status) || (ch.kind === "order" && ch.status === "archived");
       if (keep) {
         await q.query(
-          `update chits set fields = jsonb_build_object('name', 'Naam mitaya gaya'), search = null, search_text = '', erased_at = now(),
+          `update chits set fields = jsonb_build_object('name', 'Name removed'), search = null, search_text = '', erased_at = now(),
                   sender_hash = 'erased:' || id::text, updated_at = now() where id = $1`,
           [ch.id],
         );
@@ -151,15 +169,15 @@ export default async function ChitStatus({ params, searchParams }: { params: Pro
           {x.doc.name}
         </a>
         {x.is_demo && (
-          <p className="mono mt-2 text-xs">
-            Demo galli. Owner ki taraf se jawab dene ke liye{" "}
-            <a className="tap underline" href="/demo/galla">
-              demo Galla
-            </a>{" "}
-            kholo.
+          <p className="mt-3 text-sm">
+            This is a demo shop. To answer as the shop owner, open the{" "}
+            <a className="font-semibold underline underline-offset-2" href="/demo/galla">
+              demo inbox
+            </a>
+            .
           </p>
         )}
-        {x.shared && <p className="mono mt-2 rounded border-2 border-dashed border-[var(--soot)] px-2 py-1 text-xs">Yeh share kiya hua link hai: status dekh sakte ho, badal nahi sakte.</p>}
+        {x.shared && <p className="mt-3 rounded border-2 border-dashed border-[var(--soot)] px-2 py-1 text-sm">This is a shared link. You can see the status, but you cannot change anything.</p>}
         {children}
       </div>
     </main>
@@ -167,31 +185,41 @@ export default async function ChitStatus({ params, searchParams }: { params: Pro
 
   if (x.kind === "booking") {
     const live = ["pending", "confirmed"].includes(x.status) && new Date(x.slot_s) > new Date();
+    const label: Record<string, string> = { confirmed: "CONFIRMED", pending: "WAITING", cancelled: "CANCELLED", declined: "DECLINED", done: "DONE" };
     return shell(
       <div className="chit mt-6 px-5 pb-6 pt-7 text-[#1e1b18]">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <p className="mono text-[#4a4038]">BOOKING</p>
+            <p className="text-sm font-semibold text-[#4a4038]">Booking</p>
             <h1 className="sign mt-1 text-3xl">{x.service}</h1>
           </div>
-          <span className={`stamp text-xl ${x.status === "confirmed" ? "" : "!text-[var(--enamel-blue)]"}`}>{{ confirmed: "PAKKA", pending: "PENDING", cancelled: "CANCELLED", declined: "DECLINED", done: "HO GAYA" }[x.status] ?? x.status}</span>
+          <span className={`stamp text-xl ${x.status === "confirmed" ? "" : "!text-[var(--enamel-blue)]"}`}>{label[x.status] ?? x.status.toUpperCase()}</span>
         </div>
-        <p className="mono mt-4">
-          {fmtInTz(x.slot_s, x.tz, { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" })} ({x.tz})
+        <p className="mt-4 font-semibold">
+          {fmtDate(x.slot_s, x.tz, { long: true })}, {fmtTime(x.slot_s, x.tz)} to {fmtTime(x.slot_e, x.tz)} {tzNote}
         </p>
-        {!x.shared && <p className="mt-1">Naam: {x.visitor_name}</p>}
+        {x.status === "pending" && <p className="mt-1 text-sm">Waiting for {x.doc.name} to confirm. This page updates when they do.</p>}
+        {x.status === "cancelled" && x.moved_token && x.moved_s && (
+          <p className="mt-2">
+            Moved to{" "}
+            <a className="tap font-semibold underline" href={`/c/${x.moved_token}`}>
+              {fmtDate(x.moved_s, x.tz)}, {fmtTime(x.moved_s, x.tz)}
+            </a>
+          </p>
+        )}
+        {!x.shared && <p className="mt-1">Name: {x.visitor_name}</p>}
         {live && !x.shared && (
           <div className="mt-5 flex flex-wrap items-start gap-2">
             <a className="btn" href={`/w/${x.handle}/counter?reschedule=${token}`}>
-              Reschedule
+              Change time
             </a>
             <details id="cancel" className="confirm-step" open={sp.cancel === "1" || undefined}>
               <summary className="btn">Cancel booking</summary>
               <form action={cancel} className="mt-2 rounded border-2 border-[var(--sindoor)] p-3">
                 <input type="hidden" name="confirm" value="yes" />
-                <p className="text-sm">Pakka cancel karna hai? Slot kisi aur ke liye khul jayega, aur yeh wapas nahi hoga.</p>
+                <p className="text-sm">Cancel this booking? The time opens up for someone else, and this cannot be undone.</p>
                 <button className="btn mt-2" style={{ borderColor: "var(--sindoor)", color: "var(--sindoor)" }}>
-                  Haan, cancel karo
+                  Yes, cancel it
                 </button>
               </form>
             </details>
@@ -204,94 +232,119 @@ export default async function ChitStatus({ params, searchParams }: { params: Pro
   const paid = !!x.paid_marked_at;
   const order = x.ck === "order";
   const steps = [
-    { k: "Bheji", on: true, at: x.created_at },
-    { k: "Padha", on: !!x.read_at || x.status !== "new", at: x.read_at },
-    { k: order ? "Pakka" : "Jawab aaya", on: order ? ["confirmed", "paid", "done"].includes(x.status) || x.replies.length > 0 : x.replies.length > 0, at: x.replies[0]?.created_at ?? null },
-    ...(order ? [{ k: "Chukta", on: paid, at: x.paid_marked_at }] : []),
+    { k: "Sent", on: true },
+    { k: "Seen", on: !!x.read_at || x.status !== "new" },
+    // an order is confirmed only by the shop confirming it (or marking it paid): a reply alone confirms nothing
+    order ? { k: "Confirmed", on: ["confirmed", "paid", "done"].includes(x.status) } : { k: "Replied", on: x.replies.length > 0 },
+    ...(order ? [{ k: "Paid", on: paid }] : []),
   ];
   const code = orderCode(x.pt);
   const vpa = x.doc.upi.vpa;
-  const upi = order && vpa && UPI_RE.test(vpa) && x.total_paise ? upiLink({ vpa, name: x.doc.upi.name || x.doc.name, paise: x.total_paise, note: `Order ${code}` }) : null;
-  const expired = x.status === "declined" && (x.decline_reason ?? "").startsWith(EXPIRED_PREFIX);
+  const open = order && ["new", "read", "replied"].includes(x.status) && !paid;
+  const upi = order && !x.is_demo && vpa && UPI_RE.test(vpa) && x.total_paise ? upiLink({ vpa, name: x.doc.upi.name || x.doc.name, paise: x.total_paise, note: `Order ${code}` }) : null;
+  const deadline = new Date(new Date(x.created_at).getTime() + (x.is_demo ? UNPAID_HOURS.demo : UNPAID_HOURS.real) * 3600000);
+  const reason = x.decline_reason ?? "";
+  const expired = x.status === "declined" && (reason.startsWith(EXPIRED_PREFIX) || reason.startsWith("Samay khatam"));
   const fields = Object.entries(x.fields).filter(([k, v]) => k !== "contact" && v !== null && String(v).trim() !== "" && !(x.shared && ["name", "note"].includes(k)));
   const keeps = paid || ["confirmed", "paid", "done"].includes(x.status) || (order && x.status === "archived");
+  // an order's own fields are fixed; an enquiry's labels come from the shop's form
+  const fieldLabel = (k: string) => (order ? ({ name: "Name", note: "Note" } as Record<string, string>)[k] : undefined) ?? x.doc.chitFields.find((f) => f.key === k)?.label ?? k;
+  const fieldValue = (k: string, v: string | number) => (x.doc.chitFields.find((f) => f.key === k)?.type === "date" && /^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? fmtDate(String(v), x.tz, { year: true }) : String(v));
 
   return shell(
     <>
-      <h1 className="mast t-mast mt-6">{order ? `Order ${code}` : "Aapki chit"}</h1>
-      <ol className="mt-5 grid gap-2" style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0,1fr))` }} aria-label="Status">
+      <h1 className="mast t-mast mt-6">{order ? `Order ${code}` : "Your question"}</h1>
+      <ol className="mt-5 grid gap-2" style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0,1fr))` }} aria-label="Progress">
         {steps.map((s, i) => (
           <li key={s.k} className="text-center">
             <span className="mx-auto grid size-11 place-items-center rounded-full border-2 border-[var(--soot)] font-semibold" style={{ background: s.on ? "var(--lane-a)" : "transparent", color: s.on ? "var(--on-lane-a)" : "var(--muted)", animation: s.on ? `plane-land 330ms ${i * 90}ms var(--spring-ui) both` : undefined }}>
               {i + 1}
             </span>
-            <span className="mono mt-1 block text-xs">{s.k}</span>
+            <span className="mt-1 block text-sm font-semibold">{s.k}</span>
             <span className="sr-only">{s.on ? "done" : "not yet"}</span>
           </li>
         ))}
       </ol>
+      {open && (
+        <p className="mt-4 rounded border-2 border-dashed border-[var(--soot)] p-2 text-sm">
+          Not confirmed yet. If {x.doc.name} does not confirm by {fmtDate(deadline, x.tz)}, {fmtTime(deadline, x.tz)} {tzNote}, this order is cancelled and the stock goes back.
+        </p>
+      )}
       {x.status === "declined" &&
         (expired ? (
-          <p className="mt-4 rounded border-2 border-[var(--sindoor)] p-2">Yeh order time pe pakka nahi hua, isliye band ho gaya aur stock wapas chala gaya. Chahiye to dobara order karo.</p>
+          <p className="mt-4 rounded border-2 border-[var(--sindoor)] p-2">This order was not confirmed in time, so it was cancelled and the stock went back. You can place a new order.</p>
+        ) : reason === "Closed by the shop" ? (
+          <p className="mt-4 rounded border-2 border-[var(--sindoor)] p-2">{x.doc.name} closed this order without confirming it.</p>
         ) : (
-          <p className="mt-4 rounded border-2 border-[var(--sindoor)] p-2">Owner ne mana kiya{x.decline_reason ? `: ${x.decline_reason}` : "."}</p>
+          <p className="mt-4 rounded border-2 border-[var(--sindoor)] p-2">
+            {x.doc.name} declined this {order ? "order" : "request"}
+            {reason ? `: ${reason}` : "."}
+          </p>
         ))}
-      {x.erased_at && !x.shared && <p className="mt-4 rounded border-2 border-dashed border-[var(--soot)] p-2 text-sm">Aapka naam, contact aur note mita diye gaye. Order ka hisaab owner ke paas rehta hai.</p>}
+      {x.erased_at && !x.shared && <p className="mt-4 rounded border-2 border-dashed border-[var(--soot)] p-2 text-sm">Your name, contact and note were deleted. The shop keeps the order itself for its accounts.</p>}
 
       <div className="chit mt-6 px-5 pb-6 pt-7 text-[#1e1b18]">
         {order && (
           <>
-            <ul className="mono space-y-0.5">
+            <ul className="space-y-0.5">
               {x.lines?.map((l, i) => (
                 <li key={i} className="flex justify-between gap-3">
                   <span>
                     {l.qty} × {l.name}
                   </span>
-                  <span>{rupees(l.qty * l.price_paise)}</span>
+                  <span className="tabular-nums">{rupees(l.qty * l.price_paise)}</span>
                 </li>
               ))}
-              <li className="flex justify-between border-t-2 border-dashed border-[#1e1b18] pt-1 font-medium">
-                <span>TOTAL</span>
-                <span>{rupees(x.total_paise ?? 0)}</span>
+              <li className="flex justify-between border-t-2 border-dashed border-[#1e1b18] pt-1 font-semibold">
+                <span>Total</span>
+                <span className="tabular-nums">{rupees(x.total_paise ?? 0)}</span>
               </li>
             </ul>
-            {x.pickup_day && <p className="mono mt-2">PICKUP {fmtDay(x.pickup_day)}</p>}
+            {x.pickup_day && <p className="mt-2 font-semibold">Pickup: {fmtDate(x.pickup_day)}</p>}
           </>
         )}
         {fields.length > 0 && (
           <dl className="mt-3 space-y-1">
             {fields.map(([k, v]) => (
               <div key={k} className="flex gap-2">
-                <dt className="mono shrink-0 text-[#4a4038]">{(x.doc.chitFields.find((f) => f.key === k)?.label ?? k).toUpperCase()}</dt>
-                <dd className="hand min-w-0 break-words">{String(v)}</dd>
+                <dt className="shrink-0 font-semibold text-[#4a4038]">{fieldLabel(k)}:</dt>
+                <dd className="min-w-0 break-words">{fieldValue(k, v)}</dd>
               </div>
             ))}
           </dl>
         )}
         {paid ? (
           <div className="mt-4 flex justify-end">
-            <span className="stamp stamp-in text-3xl">चुकता / PAID</span>
+            <span className="stamp stamp-in text-3xl">PAID</span>
           </div>
         ) : order && x.status !== "declined" ? (
-          <p className="mt-4 text-sm font-semibold">Payment ki pushti baaki.</p>
+          <p className="mt-4 text-sm font-semibold">Payment not received yet. It shows here as paid once {x.doc.name} marks it.</p>
         ) : null}
         {upi && !paid && x.status !== "declined" && (
           <a className="cta mt-3" href={upi}>
-            UPI se {rupees(x.total_paise ?? 0)} bhejo
+            Pay {rupees(x.total_paise ?? 0)} by UPI
           </a>
+        )}
+        {order && x.is_demo && !paid && x.status !== "declined" && (
+          <div className="mt-3 rounded border-2 border-dashed border-[#1e1b18] p-3 text-sm" aria-disabled="true">
+            <p className="font-semibold">Pay by UPI (sample)</p>
+            <p>On a real shop, the customer pays the owner directly by UPI here.</p>
+          </div>
         )}
       </div>
 
       <section className="mt-6">
-        <h2 className="sign text-2xl">Jawab</h2>
+        <h2 className="sign text-2xl">Replies</h2>
         {x.replies.length === 0 ? (
-          <p className="text-[var(--muted)]">{mail ? "Abhi jawab nahi aaya. Yeh page wapas kholo, ya email diya hai to wahan bhi aayega." : "Abhi jawab nahi aaya. Yeh link sambhal ke rakho; jawab yahin dikhega."}</p>
+          <p className="text-[var(--muted)]">{mail ? "No reply yet. Come back to this page, or check your email." : "No reply yet. Keep this link: the reply will appear here."}</p>
         ) : (
           <ul className="mt-2 space-y-3">
             {x.replies.map((r, i) => (
               <li key={i} className="rounded-md border-2 border-[var(--soot)] bg-[var(--chalk)] p-3" style={{ boxShadow: "var(--shadow-paper-sm)" }}>
                 <p className="whitespace-pre-wrap">{r.body}</p>
-                <p className="mono mt-1 text-xs text-[var(--muted)]">{fmtInTz(r.created_at, x.tz, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</p>
+                <p className="mt-1 text-xs text-[var(--muted)]">
+                  {fmtDate(r.created_at, x.tz)}, {fmtTime(r.created_at, x.tz)} {tzNote}
+                </p>
               </li>
             ))}
           </ul>
@@ -299,30 +352,34 @@ export default async function ChitStatus({ params, searchParams }: { params: Pro
       </section>
       <p className="mt-6">
         <a className="tap underline" href={`/w/${x.handle}`}>
-          ← Galli pe wapas
+          ← Back to {x.doc.name}
         </a>
       </p>
       {!x.shared && !x.erased_at && (
-        <details id="mitao" className="confirm-step mt-10 border-t-2 border-dashed border-[var(--line)] pt-4" open={sp.confirm === "1" || undefined}>
-          <summary className="btn">{keeps ? "Meri details mitao" : "Meri chit mitao"}</summary>
+        <details id="erase" className="confirm-step mt-10 border-t-2 border-dashed border-[var(--line)] pt-4" open={sp.confirm === "1" || undefined}>
+          <summary className="btn">{keeps ? "Delete my details" : order ? "Delete this order" : "Delete this message"}</summary>
           <form action={del} className="mt-3 rounded border-2 border-[var(--sindoor)] p-3">
             <p className="text-sm">
               {keeps
-                ? "Yeh order pakka ya chukta ho chuka hai, isliye dukaan ka hisaab rahega. Aapka naam, contact aur note hamesha ke liye mit jayenge."
-                : "Chit, uske jawab aur attachment hamesha ke liye mit jayenge. Yeh wapas nahi hoga."}
+                ? "This order is confirmed or paid, so the shop keeps it for its accounts. Your name, contact and note will be deleted for good."
+                : "This, its replies and any attachment will be deleted for good. This cannot be undone."}
             </p>
-            <label className="lbl" htmlFor="mitao-word">
-              Pakka karne ke liye MITAO likho
+            <label className="lbl" htmlFor="erase-word">
+              Type DELETE to confirm
             </label>
-            <input id="mitao-word" name="confirm" className="input mt-1 max-w-[12rem] uppercase" autoComplete="off" required pattern="[Mm][Ii][Tt][Aa][Oo]" aria-invalid={sp.confirm === "1" || undefined} />
-            {sp.confirm === "1" && <p className="err mt-1">MITAO likhna zaroori hai</p>}
+            <input id="erase-word" name="confirm" className="input mt-1 max-w-[12rem] uppercase" autoComplete="off" required pattern="[Dd][Ee][Ll][Ee][Tt][Ee]" aria-invalid={sp.confirm === "1" || undefined} />
+            {sp.confirm === "1" && <p className="err mt-1">Please type DELETE to confirm.</p>}
             <button className="btn mt-3" style={{ borderColor: "var(--sindoor)", color: "var(--sindoor)" }}>
-              Hamesha ke liye mitao
+              Delete for good
             </button>
           </form>
         </details>
       )}
-      {sp.erased && <p className="mt-4 text-sm" role="status">Ho gaya: aapki details mita di gayi.</p>}
+      {sp.erased && (
+        <p className="mt-4 text-sm" role="status">
+          Done. Your details were deleted.
+        </p>
+      )}
     </>,
   );
 }

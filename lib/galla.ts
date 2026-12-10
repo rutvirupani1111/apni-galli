@@ -21,9 +21,9 @@ export type Hisaab = { bookings_today: number; unanswered: number; to_prepare: n
 const PRED = {
   bk_today: `type = 'booking' and status in ('pending','confirmed') and ((data->>'start')::timestamptz at time zone $3)::date = (now() at time zone $3)::date`,
   unanswered: `type = 'chit' and data->>'kind' = 'enquiry' and status in ('new','read')`,
-  prepare: `type = 'chit' and data->>'kind' = 'order' and status in ('new','read','confirmed','paid')`,
+  prepare: `type = 'chit' and data->>'kind' = 'order' and status in ('new','read','replied','confirmed','paid')`,
   paid_today: `type = 'chit' and data->>'paid_at' is not null and ((data->>'paid_at')::timestamptz at time zone $3)::date = (now() at time zone $3)::date`,
-  to_confirm: `((type = 'booking' and status = 'pending') or (type = 'chit' and data->>'kind' = 'order' and status in ('new','read')))`,
+  to_confirm: `((type = 'booking' and status = 'pending') or (type = 'chit' and data->>'kind' = 'order' and status in ('new','read','replied')))`,
 } as const;
 const NEEDS_YOU = `(${PRED.to_confirm} or (${PRED.unanswered}))`;
 /** Filter keys a Hisaab number can open as a list. */
@@ -159,20 +159,32 @@ async function laneOf(q: Q, op: Op, laneIds: string[], demo: string | null): Pro
 async function applyOne(q: Q, op: Op, lane: LaneLite, ownerId: string | null, demo: string | null) {
   const p = op.payload ?? {};
   if (op.type === "chit") {
-    const c = (await q.query<{ status: string; kind: string; fields: Record<string, string>; lines: { item_id: string; qty: number }[] | null; pickup_day: string | null; public_token: string; sender_hash: string }>(
-      "select status, kind, fields, lines, to_char(pickup_day, 'YYYY-MM-DD') as pickup_day, public_token, sender_hash from chits where id = $1 for update",
+    const c = (await q.query<{ status: string; kind: string; fields: Record<string, string>; lines: { item_id: string; qty: number }[] | null; pickup_day: string | null; public_token: string; sender_hash: string; paid_marked_at: string | null }>(
+      "select status, kind, fields, lines, to_char(pickup_day, 'YYYY-MM-DD') as pickup_day, public_token, sender_hash, paid_marked_at from chits where id = $1 for update",
       [op.id],
     ))[0];
     const set = (sql: string, params: unknown[] = []) => q.query(`update chits set ${sql}, updated_at = now() where id = $1`, [op.id, ...params]);
+    /** Declines an order and gives its real stock back (demo stock is counted from orders that are not declined). */
+    const declineOrder = async (reason: string | null) => {
+      if (c.kind === "order" && c.lines && c.pickup_day && !["declined", "archived"].includes(c.status)) {
+        for (const l of c.lines) {
+          await q.query("update item_day_stock set sold = greatest(0, sold - $3) where item_id = $1 and day = $2", [l.item_id, c.pickup_day, l.qty]);
+        }
+      }
+      await set("status = 'declined', decline_reason = $2", [reason]);
+    };
+    // an order nobody confirmed or paid for: closing it must release its stock, so it is a decline, not an archive
+    const openUnpaidOrder = c.kind === "order" && ["new", "read", "replied"].includes(c.status) && !c.paid_marked_at;
     switch (op.kind) {
       case "read":
         if (c.status === "new") await set("status = 'read', read_at = coalesce(read_at, now())");
         return;
       case "reply": {
         const body = (p.body ?? "").trim();
-        if (!body || body.length > 4000) throw new Error("Jawab khaali hai");
+        if (!body || body.length > 4000) throw new Error("The reply is empty");
         await q.query("insert into chit_replies (chit_id, owner_id, body) values ($1,$2,$3)", [op.id, lane.owner_id, body]);
-        await set("status = case when status in ('new','read') then 'replied' else status end, read_at = coalesce(read_at, now())");
+        // a reply answers a question; it never confirms an order, so only an enquiry moves to 'replied'
+        await set("status = case when kind = 'enquiry' and status in ('new','read') then 'replied' else status end, read_at = coalesce(read_at, now())");
         const to = String(c.fields.contact ?? "");
         if (!lane.is_demo && isEmail(to)) {
           await queueMail(q, {
@@ -181,7 +193,7 @@ async function applyOne(q: Q, op: Op, lane: LaneLite, ownerId: string | null, de
             to,
             kind: "reply",
             subject: `Reply from ${lane.draft_name}`,
-            text: `${body}\n\nSee the whole chit: ${baseUrl()}/c/${c.public_token}`,
+            text: `${body}\n\nSee the whole conversation: ${baseUrl()}/c/${c.public_token}`,
             replyTo: lane.owner_email,
           });
         }
@@ -191,22 +203,18 @@ async function applyOne(q: Q, op: Op, lane: LaneLite, ownerId: string | null, de
         await set("status = 'confirmed'");
         return;
       case "decline":
-        if (c.kind === "order" && c.lines && c.pickup_day && !["declined", "archived"].includes(c.status)) {
-          for (const l of c.lines) {
-            await q.query("update item_day_stock set sold = greatest(0, sold - $3) where item_id = $1 and day = $2", [l.item_id, c.pickup_day, l.qty]);
-          }
-        }
-        await set("status = 'declined', decline_reason = $2", [(p.reason ?? "").slice(0, 200) || null]);
+        await declineOrder((p.reason ?? "").slice(0, 200) || null);
         return;
       case "paid":
-        if (c.kind !== "order") throw new Error("Chit pe payment nahi hota, sirf order pe");
+        if (c.kind !== "order") throw new Error("Only an order can be marked paid");
         await set("status = 'paid', paid_marked_at = now()");
         return;
       case "done":
         await set("status = 'done'");
         return;
       case "archive":
-        await set("status = 'archived'");
+        if (openUnpaidOrder) await declineOrder("Closed by the shop");
+        else await set("status = 'archived'");
         return;
       case "restore": {
         const st = p.status ?? "read";
@@ -217,7 +225,7 @@ async function applyOne(q: Q, op: Op, lane: LaneLite, ownerId: string | null, de
         if (c.status === "declined" && st !== "declined" && c.kind === "order" && c.lines && c.pickup_day && !lane.is_demo) {
           for (const l of c.lines) {
             const up = await q.query("update item_day_stock set sold = sold + $3 where item_id = $1 and day = $2 and sold + $3 <= cap returning sold", [l.item_id, c.pickup_day, l.qty]);
-            if (!up.length) throw new Error("Stock khatam, wapas nahi ho sakta");
+            if (!up.length) throw new Error("Sold out, so this order cannot be brought back");
           }
         }
         return;
@@ -225,7 +233,8 @@ async function applyOne(q: Q, op: Op, lane: LaneLite, ownerId: string | null, de
       case "block":
         // in a demo Galla the block holds only for this demo session, and the tick sweeps it after a day
         await q.query("insert into blocked_senders (lane_id, owner_id, sender_hash, demo_sid) values ($1,$2,$3,$4) on conflict do nothing", [lane.id, lane.owner_id, c.sender_hash, lane.is_demo ? demo : null]);
-        await set("status = 'archived'");
+        if (openUnpaidOrder) await declineOrder("Closed by the shop");
+        else await set("status = 'archived'");
         return;
     }
   }
@@ -245,7 +254,7 @@ async function applyOne(q: Q, op: Op, lane: LaneLite, ownerId: string | null, de
             ownerId: lane.owner_id,
             to: b.visitor_contact,
             kind: "booking-confirmed",
-            subject: `Slot pakka with ${lane.draft_name}`,
+            subject: `Booking confirmed with ${lane.draft_name}`,
             text: `Your booking is confirmed.\n${baseUrl()}/c/${b.public_token}`,
             replyTo: lane.owner_email,
           });

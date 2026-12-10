@@ -58,13 +58,21 @@ async function obAll(desk: string): Promise<Op[]> {
   });
 }
 
+/** An order that is neither confirmed nor paid: it expires, and closing it releases its stock. */
+function isOpenOrder(it: Item) {
+  return it.type === "chit" && it.data.kind === "order" && ["new", "read", "replied"].includes(it.status) && !it.data.paid_at;
+}
+
 function nextStatus(it: Item, kind: string, payload?: Record<string, string>): string {
   if (kind === "read") return it.status === "new" ? "read" : it.status;
-  if (kind === "reply") return ["new", "read"].includes(it.status) ? "replied" : it.status;
+  // mirrors lib/galla.ts: a reply moves only an enquiry to replied, never an order
+  if (kind === "reply") return it.type === "chit" && it.data.kind === "enquiry" && ["new", "read"].includes(it.status) ? "replied" : it.status;
   if (kind === "confirm") return "confirmed";
   if (kind === "decline") return "declined";
   if (kind === "paid") return "paid";
   if (kind === "done") return "done";
+  // closing an order nobody confirmed or paid for declines it, so its stock goes back (lib/galla.ts)
+  if ((kind === "archive" || kind === "block") && isOpenOrder(it)) return "declined";
   if (kind === "archive" || kind === "block") return "archived";
   if (kind === "restore") return payload?.status ?? it.status;
   return it.status;

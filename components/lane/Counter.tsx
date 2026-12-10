@@ -2,6 +2,7 @@
 // Brass token booking. Drag the token from the jar to a free hook, tap a hook, or use the keyboard
 // (Left/Right move between free hooks, Up/Down change the day, Enter places). The database's exclusion
 // constraint is the final guard: two phones on the same second cannot both win.
+import { isValidContact, CONTACT_ERROR } from "@/lib/contact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { addDays, localDate, weekdayOf, WEEKDAYS_SHORT } from "@/lib/time";
@@ -221,7 +222,7 @@ export function Counter({ handle, services, tz, laneName, replaces: replacesProp
     e.preventDefault();
     if (!hold) return;
     if (form.name.trim().length < 2) return setFormErr("Naam likho");
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(form.contact.trim()) && !/^\+?[\d\s-]{8,15}$/.test(form.contact.trim())) return setFormErr("Email ya WhatsApp number likho");
+    if (!isValidContact(form.contact)) return setFormErr(CONTACT_ERROR);
     setFormErr("");
     setBusy(true);
     try {

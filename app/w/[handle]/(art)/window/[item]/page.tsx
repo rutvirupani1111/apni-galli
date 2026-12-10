@@ -5,6 +5,8 @@ import { rupees } from "@/lib/money";
 import { SceneRoot, WalkLink } from "@/components/lane/client";
 import { ChitForm } from "@/components/lane/ChitForm";
 import { CoverMotif } from "@/components/lane/server";
+import { safeJsonLd } from "@/lib/jsonld";
+import { baseUrl } from "@/lib/visitor";
 
 export const revalidate = 300;
 // nothing is built ahead; each lane page is rendered on its first visit and then served from the CDN
@@ -25,11 +27,11 @@ export default async function ItemPage({ params }: { params: Promise<{ handle: s
   const lane = await loadPublicLane(handle);
   const it = lane?.doc.window.items.find((i) => i.id === item);
   if (!lane || !it) notFound();
-  const jsonLd = { "@context": "https://schema.org", "@type": it.price_paise ? "Product" : "CreativeWork", name: it.title, description: it.blurb, ...(it.price_paise ? { offers: { "@type": "Offer", price: (it.price_paise / 100).toFixed(2), priceCurrency: "INR" } } : {}) };
+  const jsonLd = { "@context": "https://schema.org", "@type": it.price_paise ? "Product" : "CreativeWork", name: it.title, description: it.blurb, url: `${baseUrl()}/w/${handle}/window/${it.id}`, ...(it.price_paise ? { offers: { "@type": "Offer", price: (it.price_paise / 100).toFixed(2), priceCurrency: "INR" } } : {}) };
   const verb = lane.doc.menuMode === "catalogue" && it.price_paise ? "Reserve this piece" : "Ask about this";
   return (
     <SceneRoot scene="window">
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }} />
       <article className="mx-auto grid max-w-5xl gap-8 px-4 pt-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:items-start">
         <div className="relative aspect-[3/4] w-full min-w-0 self-start border-2 border-[#1e1b18] md:sticky md:top-24" style={{ background: "var(--lane-c)", boxShadow: "var(--shadow-paper)" }}>
           <svg viewBox="0 0 200 260" className="absolute inset-0 h-full w-full" aria-hidden="true">
@@ -39,7 +41,7 @@ export default async function ItemPage({ params }: { params: Promise<{ handle: s
         </div>
         <div className="min-w-0">
           <WalkLink href={`/w/${handle}/window`} className="tap mono underline">
-            ← Khidki pe wapas
+            ← Back to our work
           </WalkLink>
           <h1 className="mast t-mast mt-3 outline-none">{it.title}</h1>
           {it.tag && <p className="mono mt-1 uppercase text-[var(--lane-a)]">{it.tag}</p>}
@@ -47,7 +49,7 @@ export default async function ItemPage({ params }: { params: Promise<{ handle: s
           {it.price_paise ? <p className="mono mt-3 inline-block rotate-[-2deg] border-2 border-[#1e1b18] bg-[var(--haldi)] px-2 text-xl text-[#1e1b18]">{rupees(it.price_paise)}</p> : null}
           <div className="mt-6">
             {it.stamp === "sold" ? (
-              <p className="text-[var(--muted)]">Yeh bik gaya. Kuch aisa hi chahiye? Gate pe chit chhodo.</p>
+              <p className="text-[var(--muted)]">This piece is sold. Want something like it? Ask a question on the home page.</p>
             ) : (
               <ChitForm handle={handle} scene="window" fields={lane.doc.chitFields} prefill={{ msg: `${verb}: ${it.title}`, piece: it.title }} about={it.title} title={verb} />
             )}

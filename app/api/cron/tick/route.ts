@@ -4,7 +4,7 @@
 // windows below are 30 minutes wide for that reason. A run delivered twice carries the same ce-id and is skipped.
 import { withSystem, type Q } from "@/lib/db";
 import { queueMail, isEmail } from "@/lib/email";
-import { fmtInTz, localDate, tzParts } from "@/lib/time";
+import { fmtDate, fmtTime, localDate, tzLabel, tzParts } from "@/lib/time";
 import { baseUrl, releaseStaleOrders } from "@/lib/visitor";
 import { signToken } from "@/lib/crypto";
 
@@ -72,8 +72,9 @@ async function tick() {
           ownerId: b.owner_id,
           to: b.visitor_contact,
           kind: `reminder-${b.which}`,
-          subject: `Yaad hai? ${b.service} with ${b.name}, in about ${b.which === "2" ? "2 hours" : "a day"}`,
-          text: `${b.service}, ${fmtInTz(b.slot_s, b.tz, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })} (${b.tz}).\nReschedule or cancel: ${baseUrl()}/c/${b.public_token}`,
+          subject: `Reminder: ${b.service} with ${b.name}, in about ${b.which === "2" ? "2 hours" : "a day"}`,
+          text: `${b.service}, ${fmtDate(b.slot_s, b.tz)}, ${fmtTime(b.slot_s, b.tz)} ${tzLabel(b.tz)}.
+Change the time or cancel: ${baseUrl()}/c/${b.public_token}`,
         });
       }
       if (b.which === "2") await q.query("update bookings set reminder_2_sent_at = now(), reminder_24_sent_at = coalesce(reminder_24_sent_at, now()) where id = $1", [b.id]);
@@ -98,7 +99,7 @@ async function tick() {
                 (select count(*)::int from chits where lane_id = $1 and kind = 'order' and status in ('new','read','confirmed','paid')) as orders`,
         [l.id, l.tz],
       );
-      await queueMail(q, { laneId: l.id, ownerId: l.owner_id, to: l.email, kind: "digest", subject: `Aaj ka hisaab: ${c[0].bk} bookings, ${c[0].chits} chits waiting, ${c[0].orders} orders`, text: `${l.name}\nBookings today: ${c[0].bk}\nChits waiting over 2 hours: ${c[0].chits}\nOrders to prepare: ${c[0].orders}\n\nGalla: ${baseUrl()}/studio/${l.id}/galla` });
+      await queueMail(q, { laneId: l.id, ownerId: l.owner_id, to: l.email, kind: "digest", subject: `Today: ${c[0].bk} bookings, ${c[0].chits} questions waiting, ${c[0].orders} orders`, text: `${l.name}\nBookings today: ${c[0].bk}\nQuestions waiting over 2 hours: ${c[0].chits}\nOrders to prepare: ${c[0].orders}\n\nInbox: ${baseUrl()}/studio/${l.id}/galla` });
       n++;
     }
     return n;

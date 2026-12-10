@@ -9,6 +9,8 @@ import { ChitForm } from "@/components/lane/ChitForm";
 import { LiveText, SceneRoot, WalkLink } from "@/components/lane/client";
 import { CtaBeacon } from "@/components/lane/bits";
 import { Door, FacadeFor, SignSvg, ToranSvg, coverLine } from "@/components/lane/server";
+import { safeJsonLd } from "@/lib/jsonld";
+import { baseUrl } from "@/lib/visitor";
 
 export const revalidate = 300;
 // nothing is built ahead; each lane page is rendered on its first visit and then served from the CDN
@@ -51,7 +53,7 @@ export default async function Gate({ params }: { params: Promise<{ handle: strin
     description: doc.tagline,
     address: doc.contact.address,
     openingHours: hoursSummary(lane.hours),
-    url: `/w/${handle}`,
+    url: `${baseUrl()}/w/${handle}`,
   };
 
   return (
@@ -69,7 +71,7 @@ export default async function Gate({ params }: { params: Promise<{ handle: strin
       <noscript>
         <meta httpEquiv="refresh" content={`0;url=/w/${handle}/plain`} />
       </noscript>
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }} />
 
       <section className="gate-hero mx-auto grid max-w-6xl gap-6 px-4 pt-5 md:grid-cols-[minmax(0,300px)_minmax(0,1fr)] md:gap-8 lg:grid-cols-[minmax(0,460px)_minmax(0,1fr)] lg:gap-12 lg:pt-10">
         <div className="gate-hero-art relative mx-auto w-full max-w-[460px] md:self-start lg:sticky lg:top-20">

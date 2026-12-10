@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { WEEKDAYS_SHORT, weekdayOf } from "@/lib/time";
 import { idemKey, reveal } from "./client";
+import { isValidContact, CONTACT_ERROR } from "@/lib/contact";
 
 type Item = { id: string; name: string; hi?: string; blurb: string; price_paise: number; cap: number | null };
 const rs = (p: number) => "₹" + (p / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
@@ -68,7 +69,7 @@ export function MenuBoard({ handle, items, days, pickupNote, mode, laneName, upi
     e.preventDefault();
     if (!lines.length) return setErr("Pehle board se kuch chuno");
     if (form.name.trim().length < 2) return setErr("Naam likho");
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(form.contact.trim()) && !/^\+?[\d\s-]{8,15}$/.test(form.contact.trim())) return setErr("Email ya WhatsApp number likho");
+    if (!isValidContact(form.contact)) return setErr(CONTACT_ERROR);
     setBusy(true);
     setErr("");
     try {

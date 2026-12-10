@@ -42,7 +42,7 @@ export default async function Plain({ params, searchParams }: { params: Promise<
   const today = localDate(new Date(), lane.tz);
   const svcId = sp.service ?? lane.services[0]?.id;
   const date = sp.date && /^\d{4}-\d{2}-\d{2}$/.test(sp.date) ? sp.date : today;
-  const slots = svcId && doc.scenes.includes("counter") && lane.services.length ? await slotsFor(handle, svcId, date).catch(() => null) : null;
+  const slots = svcId && doc.scenes.includes("counter") && lane.services.length ? await slotsFor(handle, svcId, date, lane.isDemo ? await demoSid(false) : null).catch(() => null) : null;
   const days = pickupDays({ tz: lane.tz, hours: lane.hours, closures: lane.closures });
 
   async function sendChit(f: FormData) {

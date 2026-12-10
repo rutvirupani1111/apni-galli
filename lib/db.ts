@@ -119,7 +119,7 @@ async function migrate(raw: Raw) {
   }
 }
 
-/** Splits a migration on semicolons that are not inside $$ blocks or quotes. */
+/** Splits a migration on semicolons that are not inside $$ blocks, quotes or -- comments (an apostrophe in a comment is not a quote). */
 export function splitSql(sql: string): string[] {
   const out: string[] = [];
   let cur = "";
@@ -131,6 +131,11 @@ export function splitSql(sql: string): string[] {
       inDollar = !inDollar;
       cur += "$$";
       i++;
+      continue;
+    }
+    if (!inDollar && !inQuote && sql.startsWith("--", i)) {
+      const eol = sql.indexOf("\n", i);
+      i = eol === -1 ? sql.length : eol - 1;
       continue;
     }
     if (!inDollar && ch === "'") inQuote = !inQuote;

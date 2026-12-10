@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Bricolage_Grotesque, DM_Mono, Mukta, Rozha_One, Yatra_One } from "next/font/google";
 import "./globals.css";
+import { baseUrl } from "@/lib/url";
 
 const sign = Yatra_One({ weight: "400", subsets: ["latin", "devanagari"], variable: "--f-sign", preload: true, display: "swap" });
 const mast = Rozha_One({ weight: "400", subsets: ["latin", "devanagari"], variable: "--f-mast", preload: false, display: "swap" });
@@ -9,7 +10,7 @@ const deva = Mukta({ weight: ["400", "600"], subsets: ["devanagari"], variable: 
 const mono = DM_Mono({ weight: ["400", "500"], subsets: ["latin"], variable: "--f-mono", preload: false, display: "swap" });
 
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.PUBLIC_URL ?? "https://apnigalli.vercel.app"),
+  metadataBase: new URL(baseUrl()),
   title: { default: "Apni Galli", template: "%s | Apni Galli" },
   description: "A small illustrated street for your small business: bookings that cannot clash, orders with daily stock, enquiry chits and a newsletter, and a front desk to answer them all.",
 };
