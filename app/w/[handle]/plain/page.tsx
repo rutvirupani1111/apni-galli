@@ -10,6 +10,7 @@ import { MSG } from "@/lib/messages";
 import { rupees } from "@/lib/money";
 import { addDays, localDate, fmtDate, fmtTime, tzLabel } from "@/lib/time";
 import { confirmHold, createEnquiry, createHold, createOrder, pickupDays, slotsFor, subscribe, HttpError } from "@/lib/visitor";
+import { PER_SENDER_MAX } from "@/lib/orderrules";
 import { demoSid } from "@/lib/demo";
 import { floodOk, visitorGate } from "@/lib/ratelimit";
 import { rand } from "@/lib/crypto";
@@ -292,8 +293,8 @@ export default async function Plain({ params, searchParams }: { params: Promise<
                 {lane.menu.map((m) => (
                   <tr key={m.id}>
                     <td className="py-1">
-                      {m.name.en} <small>({m.blurb})</small>
-                      {m.daily_cap !== null && <small> Up to {Math.min(5, m.daily_cap)} per person.</small>}
+                      {m.name.en} <small className="text-sm">({m.blurb})</small>
+                      {m.daily_cap !== null && <small className="text-sm"> Up to {Math.min(PER_SENDER_MAX, m.daily_cap)} per person.</small>}
                     </td>
                     <td>{rupees(m.price_paise)}</td>
                     <td>

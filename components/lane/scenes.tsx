@@ -34,7 +34,7 @@ function SceneHead({ lane, scene, title, intro }: { lane: PublicLane; scene: Sce
   );
 }
 
-const STAMP = { sold: "SOLD", booked: "BOOKED UP" } as const;
+const STAMP = { sold: "Sold", booked: "Booked up" } as const;
 
 export function WindowScene({ lane }: { lane: PublicLane }) {
   const items = lane.doc.window.items;
@@ -66,14 +66,14 @@ export function WindowScene({ lane }: { lane: PublicLane }) {
                     <svg viewBox="0 0 200 260" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full transition-transform duration-300 group-hover:scale-[1.03]">
                       <CoverMotif motif={it.motif} seed={lane.doc.seed} />
                     </svg>
-                    {it.stamp && <span className="stamp absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 bg-[color-mix(in_srgb,var(--chalk)_80%,transparent)] text-xl">{STAMP[it.stamp]}</span>}
+                    {it.stamp && <span className="absolute left-2 top-2 rounded-sm bg-[#1e1b18] px-2 py-0.5 text-sm font-semibold text-[#fff4e0]">{STAMP[it.stamp]}</span>}
                   </span>
                   <span className="block p-3">
                     <span className="block font-semibold leading-tight">{it.title}</span>
                     <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
                       {it.price_paise ? <span className="font-semibold tabular-nums">{rupees(it.price_paise)}</span> : null}
                       {it.tag && <span className="rounded-sm bg-[#1e1b18] px-1.5 text-xs text-[#fff4e0]">{it.tag}</span>}
-                      {it.stamp && <span className="text-[#4a4038]">{it.stamp === "sold" ? "Sold" : "Booked up"}</span>}
+                      {it.stamp && <span className="sr-only">{STAMP[it.stamp]}</span>}
                     </span>
                   </span>
                 </WalkLink>

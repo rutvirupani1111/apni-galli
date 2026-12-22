@@ -74,7 +74,7 @@ export default async function Login({ searchParams }: { searchParams: Promise<Re
   return (
     <main className="min-h-dvh px-4 py-10" style={{ background: "linear-gradient(var(--sky-1), var(--chalk) 60%)" }}>
       <div className="mx-auto max-w-md">
-        <a href="/" className="sign inline-block rounded border-2 border-[#1e1b18] name-plate px-3 py-1 text-xl" style={{ boxShadow: "var(--shadow-paper-sm)" }}>
+        <a href="/" className="sign inline-flex min-h-11 items-center rounded border-2 border-[#1e1b18] name-plate px-3 text-xl leading-none" style={{ boxShadow: "var(--shadow-paper-sm)" }}>
           Apni Galli
         </a>
         {me ? (

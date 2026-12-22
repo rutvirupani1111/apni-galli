@@ -33,18 +33,20 @@ export default async function ItemPage({ params }: { params: Promise<{ handle: s
   return (
     <SceneRoot scene="window">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }} />
-      <article className="mx-auto grid max-w-5xl gap-8 px-4 pt-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:items-start">
-        <div className="relative aspect-[3/4] w-full min-w-0 self-start border-2 border-[#1e1b18] md:sticky md:top-24" style={{ background: "var(--lane-c)", boxShadow: "var(--shadow-paper)" }} aria-hidden="true">
+      <div className="mx-auto max-w-5xl px-4 pt-4">
+        <WalkLink href={`/w/${handle}/window`} className="tap underline">
+          ← Back to {back}
+        </WalkLink>
+      </div>
+      <article className="mx-auto mt-3 grid max-w-5xl gap-6 px-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:items-start md:gap-8">
+        <div className="relative mx-auto aspect-[3/4] w-full max-w-[280px] min-w-0 self-start border-2 border-[#1e1b18] md:sticky md:top-24 md:max-w-none" style={{ background: "var(--lane-c)", boxShadow: "var(--shadow-paper)" }} aria-hidden="true">
           <svg viewBox="0 0 200 260" className="absolute inset-0 h-full w-full" aria-hidden="true">
             <CoverMotif motif={it.motif} seed={lane.doc.seed} />
           </svg>
-          {it.stamp && <span className="stamp stamp-in absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-4xl">{it.stamp === "sold" ? "SOLD" : "BOOKED UP"}</span>}
+          {it.stamp && <span className="absolute left-2 top-2 rounded-sm bg-[#1e1b18] px-2 py-0.5 text-sm font-semibold text-[#fff4e0]">{it.stamp === "sold" ? "Sold" : "Booked up"}</span>}
         </div>
         <div className="min-w-0">
-          <WalkLink href={`/w/${handle}/window`} className="tap underline">
-            ← Back to {back}
-          </WalkLink>
-          <h1 className="mast t-mast mt-3 outline-none">{it.title}</h1>
+          <h1 className="mast t-mast outline-none">{it.title}</h1>
           {it.tag && <p className="mt-1 text-sm font-semibold">{it.tag}</p>}
           {it.stamp && <p className="mt-1 font-semibold">{it.stamp === "sold" ? "Sold" : "Booked up for now"}</p>}
           <p className="mt-3 text-lg">{it.blurb}</p>

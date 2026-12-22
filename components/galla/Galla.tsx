@@ -710,26 +710,7 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
             list.length > 0 && (
               <div className="desk-empty kbd-only hidden lg:block">
                 <p className="text-xl font-semibold">Open an item to see it here</p>
-                <p className="mt-1 text-[var(--muted)]">You can also use the keyboard:</p>
-                <dl className="mt-4 grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2.5 text-sm">
-                  {[
-                    [["J", "K"], "next, previous"],
-                    [["Enter"], "open"],
-                    [["R"], "reply (Ctrl+Enter sends)"],
-                    [["B"], "confirm a booking or order"],
-                    [["P"], "mark paid"],
-                    [["A"], "archive (U undoes)"],
-                  ].map(([keys, v]) => (
-                    <div key={v as string} className="contents">
-                      <dt className="flex gap-1">
-                        {(keys as string[]).map((k) => (
-                          <kbd key={k}>{k}</kbd>
-                        ))}
-                      </dt>
-                      <dd>{v as string}</dd>
-                    </div>
-                  ))}
-                </dl>
+                <p className="mt-1 text-[var(--muted)]">Choose a message on the left to read it, reply, confirm or mark it paid.</p>
               </div>
             )
           )}

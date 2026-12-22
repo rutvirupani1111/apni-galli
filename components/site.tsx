@@ -1,7 +1,7 @@
 // The header and footer of Apni Galli's own pages (home, demo, examples, log in). A shop's pages have their own.
-export function SiteHeader({ right }: { right?: React.ReactNode }) {
+export function SiteHeader({ right, wide }: { right?: React.ReactNode; wide?: boolean }) {
   return (
-    <header className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3">
+    <header className={`mx-auto flex ${wide ? "max-w-7xl" : "max-w-6xl"} items-center justify-between gap-3 px-4 py-3`}>
       <a href="/" className="sign inline-flex min-h-11 items-center rounded border-2 border-[#1e1b18] name-plate px-3 text-xl leading-none" style={{ boxShadow: "var(--shadow-paper-sm)" }}>
         Apni Galli
       </a>

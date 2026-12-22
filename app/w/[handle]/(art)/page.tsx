@@ -68,7 +68,8 @@ export default async function Gate({ params }: { params: Promise<{ handle: strin
       </noscript>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }} />
 
-      <section className="gate-hero mx-auto grid max-w-6xl gap-8 px-4 pt-6 md:grid-cols-[minmax(0,1fr)_minmax(0,340px)] md:items-center lg:grid-cols-[minmax(0,1fr)_minmax(0,420px)] lg:pt-10">
+      {/* the words start at the top, so the main button is on the first screen even on a short laptop window */}
+      <section className="gate-hero mx-auto grid max-w-6xl gap-8 px-4 pt-6 md:grid-cols-[minmax(0,1fr)_minmax(0,300px)] md:items-start lg:grid-cols-[minmax(0,1fr)_minmax(0,400px)] lg:pt-10">
         <div className="min-w-0">
           <p className="text-sm text-[var(--muted)]">
             {doc.city ? `${doc.city} · ` : ""}

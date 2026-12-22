@@ -12,6 +12,7 @@ export default async function DemoInbox() {
   return (
     <main className="min-h-dvh">
       <SiteHeader
+        wide
         right={
           <a className="btn" href="/demo">
             Demo steps

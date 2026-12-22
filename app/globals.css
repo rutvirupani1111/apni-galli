@@ -821,9 +821,9 @@ h1[tabindex="-1"]:focus {
   color: #fff4e0;
 }
 
-/* the Plain Lane stays plain, but its links and radios are still a finger wide */
+/* the Plain Lane stays plain, but its links and radios are still a finger wide. Links stay inline, so a
+   link that wraps keeps its list bullet on its first line. */
 .plain-lane a {
-  display: inline-block;
   padding-block: 3px;
 }
 .plain-lane input[type="radio"] {
@@ -875,10 +875,8 @@ h1[tabindex="-1"]:focus {
   box-shadow: var(--shadow-paper);
 }
 .rail-h {
-  font-size: 0.75rem;
+  font-size: 0.875rem;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
   color: var(--muted);
   margin-bottom: 0.35rem;
 }

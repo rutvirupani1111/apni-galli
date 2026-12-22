@@ -168,8 +168,9 @@ export function ChitForm({ handle, scene, fields, prefill, allowFile, title, com
         );
         if (f.type === "chips")
           return (
-            <fieldset key={f.key} className="m-0 min-w-0 border-0 p-0">
-              <legend className="lbl">{label}</legend>
+            <fieldset key={f.key} className="m-0 mt-[0.85rem] min-w-0 border-0 p-0">
+              {/* a legend's own top margin is ignored inside a fieldset, so the gap sits on the fieldset */}
+              <legend className="lbl !mt-0">{label}</legend>
               <div className="mt-1 flex flex-wrap gap-2" aria-describedby={err ? errId : undefined}>
                 {f.options?.map((o) => (
                   <label key={o} className="chip">

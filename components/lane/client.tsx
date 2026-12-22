@@ -104,8 +104,11 @@ export function LaneProvider({ handle, tz, scenes, children }: { handle: string;
     const id = window.requestIdleCallback ? window.requestIdleCallback(refreshLive, { timeout: 1500 }) : window.setTimeout(refreshLive, 400);
     const vis = () => document.visibilityState === "visible" && refreshLive();
     document.addEventListener("visibilitychange", vis);
-    // the pages are CDN-cached, so fetching them ahead makes every tap in the nav instant
-    const prefetch = () => scenes.forEach((s) => router.prefetch(s === "gate" ? `/w/${handle}` : `/w/${handle}/${s}`));
+    // the pages are CDN-cached, so fetching them ahead makes every tap in the nav instant; not on a data saver
+    // or a 2G line, where it would spend the visitor's data on pages they may never open
+    const conn = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+    const thin = !!conn && (!!conn.saveData || /2g/.test(conn.effectiveType ?? ""));
+    const prefetch = () => !thin && scenes.forEach((s) => router.prefetch(s === "gate" ? `/w/${handle}` : `/w/${handle}/${s}`));
     const pid = window.requestIdleCallback ? window.requestIdleCallback(prefetch, { timeout: 4000 }) : window.setTimeout(prefetch, 2000);
     return () => {
       document.removeEventListener("visibilitychange", vis);

@@ -15,6 +15,8 @@ function kindOf(el: Element): string | null {
   const a = el.closest<HTMLAnchorElement>("a[href]");
   if (!a) return null;
   const h = a.getAttribute("href") ?? "";
+  // a share link carries no phone number and reaches nobody in particular, so it works on a demo shop too
+  if (/^https:\/\/wa\.me\/?(\?|$)/i.test(h) || (/^https:\/\/api\.whatsapp\.com\/send/i.test(h) && !/[?&]phone=/i.test(h))) return null;
   if (/^https:\/\/(wa\.me|api\.whatsapp\.com)\//i.test(h)) return "whatsapp";
   if (/^tel:/i.test(h)) return "call";
   if (/^mailto:/i.test(h)) return "email";
