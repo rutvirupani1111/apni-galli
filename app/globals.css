@@ -801,7 +801,6 @@ h1[tabindex="-1"]:focus {
 
 /* keyboard shortcut hints are for keyboards: a phone or tablet never shows them */
 @media (hover: none), (pointer: coarse) {
-  .kbd-hint,
   .kbd-only,
   .rail kbd {
     display: none !important;

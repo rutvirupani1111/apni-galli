@@ -187,13 +187,14 @@ export default async function ChitStatus({ params, searchParams }: { params: Pro
     const live = ["pending", "confirmed"].includes(x.status) && new Date(x.slot_s) > new Date();
     const label: Record<string, string> = { confirmed: "CONFIRMED", pending: "WAITING", cancelled: "CANCELLED", declined: "DECLINED", done: "DONE" };
     return shell(
+      <>
       <div className="chit mt-6 px-5 pb-6 pt-7 text-[#1e1b18]">
         <div className="flex items-start justify-between gap-3">
           <div>
             <p className="text-sm font-semibold text-[#4a4038]">Booking</p>
             <h1 className="sign mt-1 text-3xl">{x.service}</h1>
           </div>
-          <span className={`stamp text-xl ${x.status === "confirmed" ? "" : "!text-[var(--enamel-blue)]"}`}>{label[x.status] ?? x.status.toUpperCase()}</span>
+          <span className={`stamp text-xl ${x.status === "confirmed" ? "" : "!text-[var(--enamel-blue)]"}`}>{x.status === "cancelled" && x.moved_token ? "MOVED" : (label[x.status] ?? x.status.toUpperCase())}</span>
         </div>
         <p className="mt-4 font-semibold">
           {fmtDate(x.slot_s, x.tz, { long: true })}, {fmtTime(x.slot_s, x.tz)} to {fmtTime(x.slot_e, x.tz)} {tzNote}
@@ -225,7 +226,18 @@ export default async function ChitStatus({ params, searchParams }: { params: Pro
             </details>
           </div>
         )}
-      </div>,
+      </div>
+      <p className="mt-6 flex flex-wrap gap-x-6 gap-y-2">
+        {["cancelled", "declined"].includes(x.status) && !x.moved_token && !x.shared && (
+          <a className="tap font-semibold underline" href={`/w/${x.handle}/counter`}>
+            Book another time
+          </a>
+        )}
+        <a className="tap underline" href={`/w/${x.handle}`}>
+          ← Back to {x.doc.name}
+        </a>
+      </p>
+    </>,
     );
   }
 

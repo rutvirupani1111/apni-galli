@@ -24,7 +24,7 @@ export function LaneHeader({ name, status }: { name: string; status: { open: boo
   // the status as of the last render paints first; the live island replaces it, with a 150 ms fade, only if it differs
   const short = live?.status.short ?? status.short;
   return (
-    <header className="lane-header sticky top-0 z-40 border-b-2 border-[var(--soot)]" style={{ background: "color-mix(in srgb, var(--chalk) 96%, transparent)" }}>
+    <header className="lane-header sticky top-0 z-40 border-b-2 border-[var(--soot)] bg-[var(--chalk)]">
       <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-2">
         <WalkLink href={`/w/${handle}`} className="min-w-0">
           <span

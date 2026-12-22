@@ -551,11 +551,10 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
         </div>
         <aside id="galla-rail" className={`rail flex-col gap-3 self-start ${railOpen ? "flex" : "hidden"} lg:flex`} aria-label="Filters">
           <div>
-            <label className="rail-h flex items-center justify-between" htmlFor="g-search">
-              <span>Search</span>
-              <kbd className="kbd-only">/</kbd>
+            <label className="rail-h" htmlFor="g-search">
+              Search
             </label>
-            <input id="g-search" ref={searchRef} type="search" className="input" placeholder="Name, phone, message or item" value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} />
+            <input id="g-search" ref={searchRef} type="search" className="input" placeholder="Name or phone" value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} />
           </div>
           <div>
             <p className="rail-h">Type</p>
@@ -590,13 +589,7 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
             </div>
           </div>
           <div>
-            <p className="rail-h flex items-center justify-between">
-              <span>When</span>
-              <span className="kbd-only flex gap-1">
-                <kbd>G</kbd>
-                <kbd>T</kbd>
-              </span>
-            </p>
+            <p className="rail-h">When</p>
             <div className="tabs" role="group" aria-label="When">
               <button type="button" className="tab" aria-pressed={filter.day === ""} onClick={() => setFilter({ ...filter, day: "" })}>
                 Any time
@@ -984,7 +977,7 @@ function Detail({ it, tz, desk, reply, setReply, replyRef, onAct, sendReply }: {
             </ul>
           )}
           <label className="lbl" htmlFor="g-reply">
-            Reply <span className="kbd-hint font-normal">(R, then Ctrl+Enter to send)</span>
+            Reply
           </label>
           <textarea
             id="g-reply"
@@ -1007,14 +1000,14 @@ function Detail({ it, tz, desk, reply, setReply, replyRef, onAct, sendReply }: {
             </button>
             {order && ["new", "read", "replied"].includes(it.status) && (
               <button className="btn" onClick={() => onAct("confirm")}>
-                Confirm <span className="kbd-hint">(B)</span>
+                Confirm
               </button>
             )}
             {/* payment and "done" belong to orders; a question has neither */}
             {order && (
               <>
                 <button className="btn" onClick={() => onAct("paid")} disabled={!!d.paid_at}>
-                  {d.paid_at ? "Paid" : "Mark paid"} <span className="kbd-hint">(P)</span>
+                  {d.paid_at ? "Paid" : "Mark paid"}
                 </button>
                 {!["done", "declined"].includes(it.status) && (
                   <button className="btn" onClick={() => onAct("done")}>
@@ -1025,12 +1018,12 @@ function Detail({ it, tz, desk, reply, setReply, replyRef, onAct, sendReply }: {
             )}
             {it.status !== "declined" && (
               <button className="btn" onClick={() => onAct("decline")}>
-                Decline <span className="kbd-hint">(D)</span>
+                Decline
               </button>
             )}
             {!openOrder && it.status !== "archived" && (
               <button className="btn" onClick={() => onAct("archive")}>
-                Archive <span className="kbd-hint">(A)</span>
+                Archive
               </button>
             )}
             <button className="btn" onClick={() => onAct("block")}>
@@ -1054,12 +1047,12 @@ function Detail({ it, tz, desk, reply, setReply, replyRef, onAct, sendReply }: {
           <div className="mt-3 flex flex-wrap gap-2">
             {it.status === "pending" && (
               <button className="cta" onClick={() => onAct("confirm")}>
-                Confirm <span className="kbd-hint">(B)</span>
+                Confirm
               </button>
             )}
             {["pending", "confirmed"].includes(it.status) && (
               <button className="btn" onClick={() => onAct("decline")}>
-                Decline <span className="kbd-hint">(D)</span>
+                Decline
               </button>
             )}
             {it.status === "confirmed" && (
@@ -1069,7 +1062,7 @@ function Detail({ it, tz, desk, reply, setReply, replyRef, onAct, sendReply }: {
             )}
             {it.status !== "archived" && (
               <button className="btn" onClick={() => onAct("archive")}>
-                Archive <span className="kbd-hint">(A)</span>
+                Archive
               </button>
             )}
           </div>
@@ -1086,7 +1079,7 @@ function Detail({ it, tz, desk, reply, setReply, replyRef, onAct, sendReply }: {
           <p className="text-sm">{d.confirmed_at ? `Confirmed ${when(d.confirmed_at, tz)}` : "Has not confirmed yet"}</p>
           {it.status !== "archived" && (
             <button className="btn mt-3" onClick={() => onAct("archive")}>
-              Archive <span className="kbd-hint">(A)</span>
+              Archive
             </button>
           )}
         </>

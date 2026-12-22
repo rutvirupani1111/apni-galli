@@ -429,11 +429,11 @@ export function Counter({
                 className={`time-btn ${mine ? "is-mine" : ""}`}
                 disabled={full || busy !== null}
                 aria-pressed={mine}
-                aria-label={`${fmtT(s.start, tz)}, ${mine ? "held for you" : full ? "full" : cur.capacity > 1 ? `${s.seatsLeft} of ${cur.capacity} places left` : "free"}`}
+                aria-label={`${fmtT(s.start, tz)}, ${mine ? "held for you" : full ? "full" : cur.capacity > 1 ? `${s.seatsLeft} of ${cur.capacity} places left` : "available"}`}
                 onClick={() => pick(s)}
               >
                 <span className="font-semibold tabular-nums">{busy === s.start ? "Holding…" : fmtT(s.start, tz)}</span>
-                <span className="text-xs">{mine ? "Yours" : full ? "Full" : cur.capacity > 1 ? `${s.seatsLeft} of ${cur.capacity} left` : "Free"}</span>
+                <span className="text-xs">{mine ? "Yours" : full ? "Full" : cur.capacity > 1 ? `${s.seatsLeft} of ${cur.capacity} left` : "Available"}</span>
               </button>
             );
           })}
@@ -455,7 +455,7 @@ export function Counter({
 
       {hold && (
         <form ref={formRef} onSubmit={confirm} noValidate className="booking-form scroll-mt-24 rounded-md border-2 border-[#1e1b18] bg-[var(--paper)] p-4 text-[#1e1b18] sm:p-5" style={{ boxShadow: "var(--shadow-paper)" }}>
-          <p className="text-lg font-semibold">
+          <p className="text-lg font-semibold [text-wrap:balance]">
             {services.find((s) => s.id === hold.service)?.name}, {fmtD(hold.start, tz)} at {fmtT(hold.start, tz)}
           </p>
           <p className="mt-1">
