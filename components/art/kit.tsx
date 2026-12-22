@@ -496,9 +496,7 @@ export function PillarBox({ x, y, s = 1, color = "sindoor", title }: { x: number
       <rect x="-3" y="26" width="60" height="7" rx="2" fill="#1e1b18" opacity="0.8" />
       <rect x="10" y="44" width="34" height="6" rx="3" fill="#1e1b18" />
       <rect x="14" y="62" width="26" height="22" rx="2" fill="#fff4e0" opacity="0.9" />
-      <text x="27" y="77" textAnchor="middle" style={{ fontFamily: "var(--f-mono)", fontSize: 7 }} fill="#1e1b18">
-        DAAK
-      </text>
+      <path d="M19 70h16M19 76h12" stroke="#1e1b18" strokeWidth="1.6" strokeLinecap="round" opacity=".55" />
       <rect x="-4" y="118" width="62" height="10" rx="2" fill="#2a2420" />
     </g>
   );

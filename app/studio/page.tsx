@@ -32,17 +32,17 @@ export default async function Studio() {
     <main className="mx-auto min-h-dvh max-w-5xl px-4 py-6">
       <KitDefs />
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <a href="/" className="sign rounded border-2 border-[#1e1b18] bg-[var(--rani)] px-3 py-1 text-xl text-[#fff4e0]" style={{ boxShadow: "var(--shadow-paper-sm)" }}>
+        <a href="/" className="sign rounded border-2 border-[#1e1b18] name-plate px-3 py-1 text-xl" style={{ boxShadow: "var(--shadow-paper-sm)" }}>
           Apni Galli
         </a>
         <div className="flex items-center gap-2">
-          <span className="mono text-xs">{me.email}</span>
+          <span className="text-sm">{me.email}</span>
           <form action={logout}>
-            <button className="btn">Bahar jao</button>
+            <button className="btn">Log out</button>
           </form>
         </div>
       </header>
-      <h1 className="mast t-mast mt-8">Aapki galliyan</h1>
+      <h1 className="mast t-mast mt-8">Your websites</h1>
       <ul className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
         {lanes.map((l) => {
           const d = dna(l.draft.seed, l.draft.pins);
@@ -52,13 +52,13 @@ export default async function Studio() {
                 <Facade scene="gate" ctx={{ dna: d, name: l.draft.name, hi: l.draft.nameHi, seed: l.draft.seed }} />
               </div>
               <p className="sign mt-2 text-2xl">{l.draft.name}</p>
-              <p className="mono text-xs text-[var(--muted)]">/w/{l.handle} · {l.published_version_id ? "published" : "draft, not live yet"}</p>
-              <p className="mono mt-1 text-xs">
-                {l.new_chits} nayi chits · {l.pending} pending bookings
+              <p className="text-sm text-[var(--muted)]">/w/{l.handle} · {l.published_version_id ? "Live" : "Draft, not live yet"}</p>
+              <p className="mt-1 text-sm">
+                {l.new_chits} new {l.new_chits === 1 ? "message" : "messages"} · {l.pending} {l.pending === 1 ? "booking" : "bookings"} to confirm
               </p>
               <div className="mt-3 flex flex-wrap gap-2">
                 <a className="cta" href={`/studio/${l.id}/galla`}>
-                  Galla
+                  Inbox
                 </a>
                 <a className="btn" href={`/studio/${l.id}/edit`}>
                   Edit
@@ -71,7 +71,7 @@ export default async function Studio() {
                 </a>
                 {l.published_version_id && (
                   <a className="btn" href={`/w/${l.handle}`}>
-                    Live dekho
+                    View website
                   </a>
                 )}
               </div>
@@ -81,8 +81,8 @@ export default async function Studio() {
         <li>
           <a href="/try" className="grid h-full min-h-60 place-items-center rounded-md border-2 border-dashed border-[var(--soot)] p-6 text-center">
             <span>
-              <span className="sign block text-3xl">+ Nayi galli</span>
-              <span className="text-sm text-[var(--muted)]">Pehla Kadam, 4 sawal</span>
+              <span className="sign block text-3xl">+ New website</span>
+              <span className="text-sm text-[var(--muted)]">4 short questions</span>
             </span>
           </a>
         </li>

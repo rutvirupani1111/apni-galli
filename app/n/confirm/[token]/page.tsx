@@ -4,7 +4,7 @@ import { ipHash, verifyToken } from "@/lib/crypto";
 import { emailLive } from "@/lib/email";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Postcard pakka", robots: { index: false } };
+export const metadata = { title: "Sign-up confirmed", robots: { index: false } };
 
 // Double opt-in: only this click turns a pending address into a confirmed subscriber, with a consent record.
 export default async function Confirm({ params }: { params: Promise<{ token: string }> }) {
@@ -30,22 +30,25 @@ export default async function Confirm({ params }: { params: Promise<{ token: str
     <main className="mx-auto max-w-md px-4 py-16">
       {out ? (
         <>
-          <h1 className="mast t-mast">Postcard pakka</h1>
+          <h1 className="mast t-mast">You are signed up</h1>
           <p className="mt-3">
             {out.demo
-              ? `Demo galli hai: aapka naam ${out.name} ki list mein pakka ho gaya, par asli postcard nahi aayega.`
+              ? `This is a demo shop: your sign-up to ${out.name} is confirmed, but no emails will be sent.`
               : emailLive()
-                ? `Ab ${out.name} ke postcards aapke paas aayenge. Har postcard mein ek click unsubscribe hai.`
-                : `Aapka naam ${out.name} ki list mein pakka ho gaya. Dukaan ka email chalu hote hi postcards aayenge, har ek mein ek click unsubscribe ke saath.`}
+                ? `You will now get email updates from ${out.name}. Every email has a one-click unsubscribe link.`
+                : `Your sign-up to ${out.name} is confirmed. Emails start when the shop switches them on, and every one has a one-click unsubscribe link.`}
           </p>
           <a className="cta mt-6" href={`/w/${out.handle}`}>
-            Galli pe wapas
+            Back to {out.name}
           </a>
         </>
       ) : (
         <>
-          <h1 className="mast t-mast">Link purana hai</h1>
-          <p className="mt-3">Yeh confirm link expire ho gaya ya galat hai. Postbox pe dobara email daalo.</p>
+          <h1 className="mast t-mast">This link has expired</h1>
+          <p className="mt-3">This confirmation link is old or not complete. Please sign up again on the shop&apos;s Updates page.</p>
+          <a className="cta mt-6" href="/">
+            Go to the home page
+          </a>
         </>
       )}
     </main>

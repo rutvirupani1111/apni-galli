@@ -4,8 +4,8 @@ import { GallaSkeleton } from "@/components/galla/Skeleton";
 export default function Loading() {
   return (
     <>
-      <h1 className="mast text-4xl">Galla</h1>
-      <p className="mb-4 text-[var(--muted)]">Chits, bookings, orders aur subscribers: ek hi desk. Dabao ? shortcuts ke liye.</p>
+      <h1 className="mast text-4xl">Inbox</h1>
+      <p className="mb-4 text-[var(--muted)]">Orders, bookings, questions and email sign-ups from your website, in one place.</p>
       <GallaSkeleton />
     </>
   );

@@ -165,7 +165,7 @@ export default async function ChitStatus({ params, searchParams }: { params: Pro
   const shell = (children: React.ReactNode) => (
     <main className="min-h-dvh px-4 py-8" style={{ ...(triadVars(d.palette) as React.CSSProperties), background: "linear-gradient(var(--sky-1), var(--chalk) 45%)" }}>
       <div className="mx-auto max-w-lg">
-        <a href={`/w/${x.handle}`} className="sign inline-block rounded border-2 border-[#1e1b18] px-3 py-1 text-xl" style={{ background: "var(--lane-a)", color: "var(--on-lane-a)", boxShadow: "var(--shadow-paper-sm)" }}>
+        <a href={`/w/${x.handle}`} className="sign name-plate inline-block rounded border-2 border-[#1e1b18] px-3 py-1 text-xl" style={{ boxShadow: "var(--shadow-paper-sm)" }}>
           {x.doc.name}
         </a>
         {x.is_demo && (
@@ -257,8 +257,8 @@ export default async function ChitStatus({ params, searchParams }: { params: Pro
       <ol className="mt-5 grid gap-2" style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0,1fr))` }} aria-label="Progress">
         {steps.map((s, i) => (
           <li key={s.k} className="text-center">
-            <span className="mx-auto grid size-11 place-items-center rounded-full border-2 border-[var(--soot)] font-semibold" style={{ background: s.on ? "var(--lane-a)" : "transparent", color: s.on ? "var(--on-lane-a)" : "var(--muted)", animation: s.on ? `plane-land 330ms ${i * 90}ms var(--spring-ui) both` : undefined }}>
-              {i + 1}
+            <span className="mx-auto grid size-11 place-items-center rounded-full border-2 border-[var(--soot)] font-semibold" style={{ background: s.on ? "color-mix(in srgb, var(--lane-a) 72%, #1e1b18)" : "transparent", color: s.on ? "#fff4e0" : "var(--muted)", borderStyle: s.on ? "solid" : "dashed" }} aria-hidden="true">
+              {s.on ? "✓" : i + 1}
             </span>
             <span className="mt-1 block text-sm font-semibold">{s.k}</span>
             <span className="sr-only">{s.on ? "done" : "not yet"}</span>

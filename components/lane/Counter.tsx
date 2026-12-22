@@ -1,102 +1,150 @@
 "use client";
-// Brass token booking. Drag the token from the jar to a free hook, tap a hook, or use the keyboard
-// (Left/Right move between free hooks, Up/Down change the day, Enter places). The database's exclusion
-// constraint is the final guard: two phones on the same second cannot both win.
-import { isValidContact, CONTACT_ERROR } from "@/lib/contact";
+// Booking: choose a service, a day and a time. Tapping a time holds it for 10 minutes while the visitor adds
+// their name. The database's exclusion constraints are the final guard: two phones on the same second cannot
+// both win, and the loser is told the next free time.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { flushSync } from "react-dom";
-import { addDays, localDate, weekdayOf, WEEKDAYS_SHORT } from "@/lib/time";
-import { SPRING_SOFT, SPRING_UI, calmNow, reveal } from "./client";
-
-type DocVT = Document & { startViewTransition?: (cb: () => void) => { finished: Promise<void> } };
-
-/** Where the brass token sits on a hook: the ring of the hook drawing, in screen pixels. */
-function hookPoint(hook: Element | null | undefined) {
-  const svg = hook?.querySelector("svg");
-  if (!svg) return null;
-  const r = svg.getBoundingClientRect();
-  return { x: r.left + r.width * 0.7, y: r.top + r.height * 0.65 };
-}
-const centre = (r: DOMRect) => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
-
-/** A loose brass token drawn over the page, for the flights between jar and hook. */
-function looseToken(at: { x: number; y: number }, size = 22) {
-  const d = document.createElement("div");
-  d.setAttribute("aria-hidden", "true");
-  Object.assign(d.style, { position: "fixed", left: at.x - size / 2 + "px", top: at.y - size / 2 + "px", width: size + "px", height: size + "px", borderRadius: "50%", background: "#c9962e", border: "2px solid #7a5414", boxShadow: "inset 0 0 0 3px #f3d27a", zIndex: "60", pointerEvents: "none" });
-  document.body.appendChild(d);
-  return d;
-}
-
-/** The token cracks in two on the hook it lost, and the halves fall away. */
-function crackAt(at: { x: number; y: number }) {
-  [-1, 1].forEach((side) => {
-    const h = looseToken(at);
-    h.style.clipPath = side < 0 ? "polygon(0 0, 58% 0, 44% 38%, 56% 62%, 40% 100%, 0 100%)" : "polygon(58% 0, 100% 0, 100% 100%, 40% 100%, 56% 62%, 44% 38%)";
-    h.animate(
-      [
-        { transform: "none", opacity: 1 },
-        { transform: `translate(${side * 4}px, 0) rotate(${side * 8}deg)`, opacity: 1, offset: 0.25 },
-        { transform: `translate(${side * 14}px, 26px) rotate(${side * 34}deg)`, opacity: 0 },
-      ],
-      { duration: 450, easing: "cubic-bezier(.5,0,.9,.5)", fill: "forwards" },
-    ).finished.then(() => h.remove(), () => h.remove());
-  });
-}
+import { isValidContact, CONTACT_ERROR } from "@/lib/contact";
+import { addDays, localDate, weekdayOf, WEEKDAYS, WEEKDAYS_SHORT } from "@/lib/time";
+import { intervalsFor, type Hours } from "@/lib/status";
+import { calmNow, reveal } from "./client";
 
 type Svc = { id: string; name: string; minutes: number; capacity: number; price: string | null; auto: boolean };
 type SlotT = { start: string; end: string; seatsLeft: number };
-type Hold = { holdToken: string; expiresAt: string; start: string; end: string };
+type Hold = { holdToken: string; expiresAt: string; start: string; end: string; service: string; day: string };
 type Booked = { publicToken: string; shareToken: string; status: string; start: string; end: string; service: string; ics: string; tz: string };
 
-const fmtT = (iso: string, tz?: string) => new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", timeZone: tz }).format(new Date(iso));
-const fmtD = (iso: string, tz?: string) => new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: tz }).format(new Date(iso));
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTHS_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
-export function Counter({ handle, services, tz, laneName, replaces: replacesProp, emailEnabled }: { handle: string; services: Svc[]; tz: string; laneName: string; replaces?: string | null; emailEnabled?: boolean }) {
-  // the lane page is cached for everyone, so a reschedule link's ?reschedule=<token> is read here, in the browser
+/** "4:00 pm" in a zone (the visitor's own when tz is left out). */
+const fmtT = (iso: string, tz?: string) =>
+  new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: tz }).format(new Date(iso)).replace(" AM", " am").replace(" PM", " pm");
+/** "Sat, 26 Dec" in a zone. */
+const fmtD = (iso: string, tz?: string) => {
+  const p = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: tz }).formatToParts(new Date(iso));
+  const get = (t: string) => p.find((x) => x.type === t)?.value ?? "";
+  return `${get("weekday")}, ${get("day")} ${get("month")}`;
+};
+const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+const KEY = (handle: string) => `ag-hold:${handle}`;
+
+function readHold(handle: string): Hold | null {
+  try {
+    const h = JSON.parse(sessionStorage.getItem(KEY(handle)) ?? "null") as Hold | null;
+    return h && new Date(h.expiresAt).getTime() > Date.now() + 5000 ? h : null;
+  } catch {
+    return null;
+  }
+}
+function saveHold(handle: string, h: Hold | null) {
+  try {
+    if (h) sessionStorage.setItem(KEY(handle), JSON.stringify(h));
+    else sessionStorage.removeItem(KEY(handle));
+  } catch {}
+}
+
+export function Counter({
+  handle,
+  services,
+  tz,
+  hours,
+  laneName,
+  replaces: replacesProp,
+  emailEnabled,
+  demo,
+  noun = "service",
+  serverToday,
+}: {
+  handle: string;
+  services: Svc[];
+  tz: string;
+  hours: Hours;
+  laneName: string;
+  replaces?: string | null;
+  emailEnabled?: boolean;
+  demo?: boolean;
+  noun?: "class" | "service";
+  /** The shop's date when the page was made. The first render uses it so the browser draws what the server drew. */
+  serverToday: string;
+}) {
+  // the page is cached for everyone, so a reschedule link's ?reschedule=<token> is read here, in the browser
   const [replaces, setReplaces] = useState<string | null>(replacesProp ?? null);
-  useEffect(() => {
-    const t = new URLSearchParams(window.location.search).get("reschedule");
-    if (t && /^[\w-]{16,40}$/.test(t)) setReplaces(t);
-  }, []);
   const [svc, setSvc] = useState(services[0]?.id ?? "");
-  const today = useMemo(() => localDate(new Date(), tz), [tz]);
+  const [today, setToday] = useState(serverToday);
   const days = useMemo(() => Array.from({ length: 14 }, (_, i) => addDays(today, i)), [today]);
   const [day, setDay] = useState(today);
   const [slots, setSlots] = useState<SlotT[] | null>(null);
-  const [cursor, setCursor] = useState(0);
+  const [loadErr, setLoadErr] = useState(false);
   const [hold, setHold] = useState<Hold | null>(null);
   const [left, setLeft] = useState(600);
   const [msg, setMsg] = useState("");
-  const [shake, setShake] = useState<string | null>(null);
-  const [crack, setCrack] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
   const [form, setForm] = useState({ name: "", contact: "", note: "" });
-  const [formErr, setFormErr] = useState("");
+  const [errs, setErrs] = useState<{ name?: string; contact?: string; form?: string }>({});
   const [booked, setBooked] = useState<Booked | null>(null);
-  const [drag, setDrag] = useState<{ x: number; y: number } | null>(null);
-  const [dropping, setDropping] = useState(false);
-  const [pop, setPop] = useState(0);
-  const railRef = useRef<HTMLDivElement>(null);
-  const jarRef = useRef<HTMLDivElement>(null);
-  const tokenRef = useRef<HTMLDivElement>(null);
-  const rootRef = useRef<HTMLDivElement>(null);
-  const stubRef = useRef<HTMLDivElement>(null);
-  const viaVt = useRef(false);
+  const daysRef = useRef<HTMLDivElement>(null);
+  // on arrival, and after a change of class, the picker moves on to the first day that still has a free time
+  const autoPick = useRef(true);
+  const formRef = useRef<HTMLFormElement>(null);
+  const ticketRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get("reschedule");
+    if (t && /^[\w-]{16,40}$/.test(t)) setReplaces(t);
+    // the day as the shop sees it now, not as it was when the page was cached (a cached page can be a day old)
+    const now = localDate(new Date(), tz);
+    setToday(now);
+    setDay((d) => (d < now ? now : d));
+    // a hold made before a reload or a Back comes back, with its own time still running
+    const h = readHold(handle);
+    if (h && services.some((s) => s.id === h.service)) {
+      autoPick.current = false;
+      setSvc(h.service);
+      setDay(h.day);
+      setHold(h);
+    }
+  }, [handle, tz, services]);
+
+  const closed = useCallback((d: string) => hours.hours.length > 0 && intervalsFor(d, hours).length === 0, [hours]);
 
   const load = useCallback(async () => {
     if (!svc) return;
     setSlots(null);
-    const r = await fetch(`/api/w/${handle}/slots?service=${svc}&date=${day}`, { cache: "no-store" });
-    const j = await r.json().catch(() => ({ slots: [] }));
-    setSlots(j.slots ?? []);
+    setLoadErr(false);
+    try {
+      const r = await fetch(`/api/w/${handle}/slots?service=${svc}&date=${day}`, { cache: "no-store" });
+      if (!r.ok) throw new Error(String(r.status));
+      const j = await r.json();
+      setSlots(j.slots ?? []);
+    } catch {
+      setLoadErr(true);
+      setSlots([]);
+    }
   }, [handle, svc, day]);
   useEffect(() => {
     load();
   }, [load]);
+  useEffect(() => {
+    if (!autoPick.current || slots === null || loadErr) return;
+    if (slots.some((s) => s.seatsLeft > 0)) {
+      autoPick.current = false;
+      return;
+    }
+    const next = days.slice(days.indexOf(day) + 1).find((d) => !closed(d));
+    if (next) setDay(next);
+    else autoPick.current = false;
+  }, [slots, loadErr, days, day, closed]);
+  // keep the chosen day in view in the scrolling row
+  useEffect(() => {
+    // sideways only: the page itself never jumps
+    const row = daysRef.current;
+    const chip = row?.querySelector<HTMLElement>(`[data-day="${day}"]`);
+    if (!row || !chip) return;
+    const l = chip.offsetLeft - row.offsetLeft;
+    if (l < row.scrollLeft || l + chip.offsetWidth > row.scrollLeft + row.clientWidth) row.scrollTo({ left: Math.max(0, l - 8), behavior: calmNow() ? "auto" : "smooth" });
+  }, [day]);
 
-  const free = useMemo(() => (slots ?? []).map((s, i) => ({ ...s, i })).filter((s) => s.seatsLeft > 0), [slots]);
-
+  // the hold's 10 minutes, counted down; when they run out the time goes back to everyone
   useEffect(() => {
     if (!hold) return;
     const tick = () => {
@@ -104,58 +152,38 @@ export function Counter({ handle, services, tz, laneName, replaces: replacesProp
       setLeft(s);
       if (s === 0) {
         setHold(null);
-        setMsg("Token ka time khatam. Dobara hook pe rakho.");
+        saveHold(handle, null);
+        setMsg("Your 10-minute hold ran out. Please pick the time again.");
         load();
       }
     };
     tick();
     const id = window.setInterval(tick, 1000);
     return () => window.clearInterval(id);
-  }, [hold, load]);
+  }, [hold, load, handle]);
 
-  const refuse = (slot: SlotT) => {
-    setShake(slot.start);
-    window.setTimeout(() => setShake(null), 380);
-    const next = free.find((f) => f.start > slot.start) ?? free[0];
-    setMsg(`${fmtT(slot.start, tz)} pe koi aur hai${next ? `, ${fmtT(next.start, tz)} khali hai` : ", aaj aur khali nahi"}`);
-  };
+  const cur = services.find((s) => s.id === svc) ?? services[0];
 
-  /** The token goes back into the jar with a small pop, after a refused drop or a lost race. */
-  const backToJar = () => setPop((n) => n + 1);
-  /** Take the token off its hook: the hold is released on the server too, so the slot frees at once. */
-  const releaseHold = () => {
-    if (!hold) return;
-    fetch(`/api/w/${handle}/hold`, { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ holdToken: hold.holdToken }) }).finally(load);
-    setHold(null);
-    backToJar();
-  };
+  /** Let go of the held time on the server too, so it frees at once. */
+  const release = useCallback(
+    (h: Hold | null = hold) => {
+      if (!h) return;
+      fetch(`/api/w/${handle}/hold`, { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ holdToken: h.holdToken }) })
+        .catch(() => {})
+        .finally(load);
+      setHold(null);
+      saveHold(handle, null);
+    },
+    [hold, handle, load],
+  );
 
-  const place = async (slot: SlotT, from?: DOMRect | null) => {
-    if (busy || hold) return;
-    if (slot.seatsLeft <= 0) return refuse(slot);
-    setBusy(true);
+  const pick = async (slot: SlotT) => {
+    if (busy) return;
+    if (hold?.start === slot.start && hold.service === svc) return;
+    if (hold) release(hold);
+    setBusy(slot.start);
     setMsg("");
-    // the token flies to the hook: from where the drag let go of it, or out of the jar on a tap
-    const hook = railRef.current?.querySelector<HTMLElement>(`[data-slot="${slot.start}"]`);
-    const dst = hookPoint(hook);
-    const jar = jarRef.current?.getBoundingClientRect();
-    const src = from ? centre(from) : jar ? centre(jar) : null;
-    let flying: HTMLDivElement | null = null;
-    let flown: Promise<unknown> = Promise.resolve();
-    if (src && dst && !calmNow()) {
-      flying = looseToken(dst);
-      const f = flying;
-      flown = f.animate(
-        [
-          { transform: `translate(${src.x - dst.x}px, ${src.y - dst.y}px) scale(${from ? 1.15 : 1})` },
-          { transform: `translate(${(src.x - dst.x) / 2}px, ${Math.min(src.y, dst.y) - dst.y - 26}px)`, offset: 0.45 },
-          { transform: "none" },
-        ],
-        { duration: 380, easing: SPRING_UI, fill: "forwards" },
-      ).finished.catch(() => {});
-      // it stays on the hook until the server answers; then the real token takes its place, or it cracks
-      window.setTimeout(() => f.remove(), 2500);
-    }
+    setErrs({});
     try {
       const r = await fetch(`/api/w/${handle}/hold`, {
         method: "POST",
@@ -163,68 +191,38 @@ export function Counter({ handle, services, tz, laneName, replaces: replacesProp
         body: JSON.stringify({ service: svc, start: slot.start, website: "" }),
       });
       const j = await r.json().catch(() => ({}));
-      await flown;
-      flying?.remove();
       if (r.status === 201) {
-        setHold({ holdToken: j.holdToken, expiresAt: j.expiresAt, start: j.start, end: j.end });
-        setMsg(`${fmtT(slot.start, tz)} ka token aapka hai, 10 minute ke liye`);
-      } else if (r.status === 409) {
-        // lost the race: the token cracks on that hook, a fresh one waits in the jar, the rail refetches
-        if (dst && !calmNow()) crackAt(dst);
-        setCrack(true);
-        window.setTimeout(() => setCrack(false), 450);
-        setMsg(j.next ? `Kisi aur ne pehle le liya. ${fmtT(j.next, tz)} khali hai.` : "Kisi aur ne pehle le liya.");
-        backToJar();
-        load();
+        const h: Hold = { holdToken: j.holdToken, expiresAt: j.expiresAt, start: j.start, end: j.end, service: svc, day };
+        setHold(h);
+        saveHold(handle, h);
+        setMsg(`${fmtT(h.start, tz)} is held for you for 10 minutes.`);
+        window.setTimeout(() => {
+          reveal(formRef.current);
+          formRef.current?.querySelector<HTMLInputElement>("input")?.focus({ preventScroll: true });
+        }, 60);
       } else {
-        setMsg(j.error ?? "Token nahi lag paya, dobara try karo");
-        backToJar();
+        setMsg(j.error ?? "Something went wrong. Please try again.");
+        load();
       }
     } catch {
-      flying?.remove();
-      setMsg("Network nahi hai. Token jar mein hi hai, dobara try karo.");
-      backToJar();
+      setMsg("No internet connection. Please try again.");
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
-  };
-
-  /** Booked: the token drops off its hook into the steel jar, and the jar becomes the tear-off stub. */
-  const land = (j: Booked, before?: () => void) => {
-    const doc = document as DocVT;
-    const jar = jarRef.current;
-    if (!calmNow() && doc.startViewTransition && jar) {
-      jar.style.viewTransitionName = "jar-stub";
-      viaVt.current = true;
-      const vt = doc.startViewTransition(() => {
-        // the token sits in the jar for the old picture; it goes with the jar into the stub
-        before?.();
-        jar.style.viewTransitionName = "";
-        flushSync(() => {
-          setBooked(j);
-          setHold(null);
-          setDropping(false);
-        });
-        if (stubRef.current) stubRef.current.style.viewTransitionName = "jar-stub";
-      });
-      vt.finished.finally(() => {
-        if (stubRef.current) stubRef.current.style.viewTransitionName = "";
-      });
-      return;
-    }
-    before?.();
-    setBooked(j);
-    setHold(null);
-    setDropping(false);
   };
 
   const confirm = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!hold) return;
-    if (form.name.trim().length < 2) return setFormErr("Naam likho");
-    if (!isValidContact(form.contact)) return setFormErr(CONTACT_ERROR);
-    setFormErr("");
-    setBusy(true);
+    const next: typeof errs = {};
+    if (form.name.trim().length < 2) next.name = "Please enter your name.";
+    if (!isValidContact(form.contact)) next.contact = CONTACT_ERROR;
+    setErrs(next);
+    if (next.name || next.contact) {
+      formRef.current?.querySelector<HTMLInputElement>(next.name ? "#bk-name" : "#bk-contact")?.focus();
+      return;
+    }
+    setBusy("book");
     try {
       const r = await fetch(`/api/w/${handle}/book`, {
         method: "POST",
@@ -233,323 +231,274 @@ export function Counter({ handle, services, tz, laneName, replaces: replacesProp
       });
       const j = await r.json().catch(() => ({}));
       if (r.status === 201) {
-        const moved = reveal(rootRef.current);
-        if (moved && !calmNow()) await new Promise((r) => window.setTimeout(r, 420));
-        const from = hookPoint(railRef.current?.querySelector(`[data-slot="${hold.start}"]`));
-        const jr = jarRef.current?.getBoundingClientRect();
-        if (from && jr && !calmNow()) {
-          setDropping(true);
-          const to = centre(jr);
-          const t = looseToken(to);
-          const done = () => land(j, () => t.remove());
-          t.animate(
-            [
-              { transform: `translate(${from.x - to.x}px, ${from.y - to.y}px)` },
-              { transform: `translate(${(from.x - to.x) * 0.4}px, ${Math.min(from.y, to.y) - to.y - 30}px)`, offset: 0.4 },
-              { transform: "translate(0, 4px) scale(.9)" },
-            ],
-            { duration: 450, easing: SPRING_SOFT, fill: "forwards" },
-          ).finished.then(done, done);
-        } else land(j);
+        saveHold(handle, null);
+        setHold(null);
+        setBooked(j);
+        window.setTimeout(() => reveal(ticketRef.current, calmNow()), 30);
       } else {
-        setFormErr(j.error ?? "Booking nahi hui");
+        setErrs(j.field === "name" || j.field === "contact" ? { [j.field]: j.error } : { form: j.error ?? "Something went wrong. Please try again." });
         if (r.status === 410) {
           setHold(null);
+          saveHold(handle, null);
           load();
         }
       }
     } catch {
-      setFormErr("Network nahi hai, dobara try karo. Token abhi bhi aapka hai.");
+      setErrs({ form: "No internet connection. Your time is still held; please try again." });
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
 
-  const onRailKey = (e: React.KeyboardEvent) => {
-    if (hold) return;
-    if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
-      e.preventDefault();
-      if (!free.length) return;
-      const pos = free.findIndex((f) => f.i === cursor);
-      const nextPos = e.key === "ArrowRight" ? Math.min(free.length - 1, pos + 1) : Math.max(0, pos - 1);
-      setCursor(free[pos < 0 ? 0 : nextPos].i);
-      railRef.current?.querySelector<HTMLElement>(`[data-i="${free[pos < 0 ? 0 : nextPos].i}"]`)?.scrollIntoView({ inline: "center", block: "nearest" });
-    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      const di = days.indexOf(day) + (e.key === "ArrowDown" ? 1 : -1);
-      if (di >= 0 && di < days.length) setDay(days[di]);
-    } else if (e.key === "Enter" && slots?.[cursor]) {
-      e.preventDefault();
-      place(slots[cursor]);
-    }
+  const scrollDays = (dir: 1 | -1) => {
+    const el = daysRef.current;
+    if (el) el.scrollBy({ left: dir * el.clientWidth * 0.8, behavior: calmNow() ? "auto" : "smooth" });
   };
 
-  // pointer drag of the jar token; touch-action none on the token only, so scroll is never blocked
-  const onDown = (e: React.PointerEvent) => {
-    if (hold || busy) return;
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
-    setDrag({ x: e.clientX, y: e.clientY });
-  };
-  const onMove = (e: React.PointerEvent) => drag && setDrag({ x: e.clientX, y: e.clientY });
-  const onUp = (e: React.PointerEvent) => {
-    if (!drag) return;
-    const tok = tokenRef.current;
-    const at = tok?.getBoundingClientRect() ?? null;
-    const jr = jarRef.current?.getBoundingClientRect();
-    setDrag(null);
-    const el = document.elementsFromPoint(e.clientX, e.clientY).find((n) => (n as HTMLElement).dataset?.slot) as HTMLElement | undefined;
-    const s = slots?.find((x) => x.start === el?.dataset.slot);
-    if (s && s.seatsLeft > 0) return void place(s, at);
-    // a drop on a taken hook, or on nothing: the token springs back to the jar from where it was let go
-    if (tok && at && jr && !calmNow()) {
-      const a = centre(at);
-      const b = centre(jr);
-      tok.animate([{ transform: `translate(${a.x - b.x}px, ${a.y - b.y}px) scale(1.15)` }, { transform: "none" }], { duration: 420, easing: SPRING_UI });
-    }
-    if (s) refuse(s);
-  };
-
-  if (!services.length) return <p className="text-[var(--muted)]">Abhi koi service nahi hai.</p>;
+  if (!services.length) return <p className="text-[var(--muted)]">There is nothing to book yet.</p>;
 
   if (booked) {
-    const ownerDiff = fmtD(booked.start, booked.tz) + fmtT(booked.start, booked.tz) !== fmtD(booked.start) + fmtT(booked.start);
+    const ok = booked.status === "confirmed";
+    const differs = fmtD(booked.start, booked.tz) + fmtT(booked.start, booked.tz) !== fmtD(booked.start) + fmtT(booked.start);
     const ics = `data:text/calendar;charset=utf-8,${encodeURIComponent(booked.ics)}`;
-    // the shared link is read-only: whoever gets it in the chat can see the slot, not cancel it
+    // the shared link is read-only: whoever gets it in the chat can see the booking, not cancel it
     const link = `${location.origin}/c/${booked.shareToken}`;
     return (
-      <div ref={stubRef} className="relative mx-auto max-w-md" role="status" aria-live="polite" style={{ animation: viaVt.current ? undefined : "plane-land 330ms var(--spring-soft) both" }}>
-        <div className="relative bg-[var(--paper)] p-5 text-[#1e1b18] paper-shadow" style={{ clipPath: "polygon(0 0,100% 0,100% calc(100% - 14px),96% 100%,92% calc(100% - 14px),88% 100%,84% calc(100% - 14px),80% 100%,76% calc(100% - 14px),72% 100%,68% calc(100% - 14px),64% 100%,60% calc(100% - 14px),56% 100%,52% calc(100% - 14px),48% 100%,44% calc(100% - 14px),40% 100%,36% calc(100% - 14px),32% 100%,28% calc(100% - 14px),24% 100%,20% calc(100% - 14px),16% 100%,12% calc(100% - 14px),8% 100%,4% calc(100% - 14px),0 100%)" }}>
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="mono uppercase text-[#4a4038]">{laneName}</p>
-              <p className="sign mt-1 text-3xl">{booked.service}</p>
-            </div>
-            <span className={`stamp stamp-in text-xl ${booked.status === "confirmed" ? "" : "!text-[var(--enamel-blue)]"}`}>{booked.status === "confirmed" ? "PAKKA" : "PENDING"}</span>
+      <div ref={ticketRef} className="ticket mx-auto max-w-md scroll-mt-24 rounded-md border-2 border-[#1e1b18] bg-[var(--paper)] p-5 text-[#1e1b18]" role="status" aria-live="polite" style={{ boxShadow: "var(--shadow-paper)" }}>
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-sm text-[#4a4038]">{laneName}</p>
+            <p className="mt-1 text-2xl font-semibold leading-tight">{booked.service}</p>
           </div>
-          <dl className="mono mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
-            <dt className="text-[#4a4038]">DATE</dt>
-            <dd>{fmtD(booked.start)}</dd>
-            <dt className="text-[#4a4038]">TIME</dt>
-            <dd>
-              {fmtT(booked.start)} to {fmtT(booked.end)} <span className="text-[#4a4038]">(your time)</span>
-            </dd>
-            {ownerDiff && (
-              <>
-                <dt className="text-[#4a4038]">THEIRS</dt>
-                <dd>
-                  {fmtT(booked.start, booked.tz)} {booked.tz}
-                </dd>
-              </>
-            )}
-          </dl>
-          <p className="mt-3 text-sm">{booked.status === "confirmed"
-              ? emailEnabled
-                ? "Slot pakka. Slot se pehle email pe yaad dilayenge (agar email diya hai)."
-                : "Slot pakka. Yeh ticket aur status link sambhal ke rakho; koi badlav yahin dikhega."
-              : "Owner confirm karenge. Status neeche link pe dikhega."}</p>
-          <div className="mt-4 flex flex-wrap gap-2 pb-3">
-            <a className="btn" href={ics} download="booking.ics">
-              .ics calendar
+          <span className={`stamp stamp-in shrink-0 text-xl ${ok ? "" : "!text-[var(--enamel-blue)]"}`}>{ok ? "CONFIRMED" : "REQUESTED"}</span>
+        </div>
+        <p className="mt-4 text-lg font-semibold">
+          {fmtD(booked.start, booked.tz)}, {fmtT(booked.start, booked.tz)} to {fmtT(booked.end, booked.tz)}
+        </p>
+        {differs && (
+          <p className="text-sm text-[#4a4038]">
+            Your time: {fmtD(booked.start)}, {fmtT(booked.start)}
+          </p>
+        )}
+        <p className="mt-3">
+          {ok
+            ? emailEnabled
+              ? "Your booking is confirmed. If you gave an email, we will remind you before your time."
+              : "Your booking is confirmed. Keep the link below: any change shows there."
+            : `${laneName} will confirm your request. The answer shows on your booking page.`}
+        </p>
+        {!ok && demo && <p className="mt-2 text-sm">This is a demo. Open the demo inbox and tap Confirm to answer as the shop.</p>}
+        <div className="mt-4 flex flex-wrap gap-2">
+          <a className="cta" href={`/c/${booked.publicToken}`}>
+            See your booking
+          </a>
+          <a className="btn" href={ics} download="booking.ics">
+            Add to calendar
+          </a>
+          <a className="btn" href={`https://wa.me/?text=${encodeURIComponent(`${booked.service}, ${fmtD(booked.start, booked.tz)} ${fmtT(booked.start, booked.tz)}: ${link}`)}`} target="_blank" rel="noreferrer">
+            Share on WhatsApp
+          </a>
+          {demo && !ok && (
+            <a className="btn" href="/demo/galla">
+              Open the demo inbox
             </a>
-            <a className="btn" href={`https://wa.me/?text=${encodeURIComponent(`${booked.service}, ${fmtD(booked.start)} ${fmtT(booked.start)}: ${link}`)}`} target="_blank" rel="noreferrer">
-              WhatsApp share
-            </a>
-            <a className="btn" href={`/c/${booked.publicToken}`}>
-              Status page
-            </a>
-          </div>
+          )}
         </div>
       </div>
     );
   }
 
-  const cur = services.find((s) => s.id === svc)!;
-
+  const heldHere = hold && hold.service === svc && hold.day === day;
+  const s1 = noun === "class" ? "Choose a class" : "Choose a service";
   return (
-    <div ref={rootRef} className="space-y-4">
+    <div className="booking space-y-7">
       {replaces && (
-        <p className="mono rounded border-2 border-dashed border-[var(--soot)] px-3 py-2 text-sm" role="status">
-          Reschedule: naya slot chuno. Naya pakka hote hi purani booking apne aap cancel ho jayegi.
+        <p className="rounded-md border-2 border-dashed border-[var(--soot)] px-3 py-2" role="status">
+          Choose a new time. Your old booking is cancelled when the new one is made.
         </p>
       )}
-      {/* tin service tags */}
-      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Service">
-        {services.map((s, i) => (
-          <button
-            key={s.id}
-            type="button"
-            role="radio"
-            aria-checked={svc === s.id}
-            onClick={() => {
-              releaseHold();
-              setSvc(s.id);
-            }}
-            className="tin relative min-h-11 rounded-sm px-3 py-1.5 text-left transition-transform active:scale-[.97]"
-            style={{ transform: `rotate(${(i % 2 ? 1 : -1) * 1.2}deg)`, outline: svc === s.id ? "3px solid var(--lane-a)" : undefined, outlineOffset: 2 }}
-          >
-            <span className="absolute -top-1.5 left-3 size-2.5 rounded-full border border-[#1e1b18] bg-[var(--chalk)]" aria-hidden="true" />
-            <span className="block font-semibold leading-tight">{s.name}</span>
-            <span className="mono text-xs">
-              {s.minutes} min{s.capacity > 1 ? `, ${s.capacity} seats` : ""}
-              {s.price ? `, ${s.price}` : ", free"}
-            </span>
-          </button>
-        ))}
-      </div>
 
-      {/* 14-day strip, scrolls inside its own lane */}
-      <div className="no-scrollbar -mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1" data-noswipe role="tablist" aria-label="Din chuno">
-        {days.map((d) => {
-          const [, m, dd] = d.split("-").map(Number);
-          const sel = d === day;
-          return (
-            <button
-              key={d}
-              role="tab"
-              aria-selected={sel}
-              type="button"
-              onClick={() => {
-                releaseHold();
-                setDay(d);
-              }}
-              className="flex min-h-14 min-w-12 shrink-0 flex-col items-center justify-center rounded-md border-2 border-[var(--soot)] px-1"
-              style={{ background: sel ? "var(--soot)" : "transparent", color: sel ? "var(--chalk)" : "var(--soot)" }}
-            >
-              <span className="mono text-[0.7rem] uppercase">{d === today ? "Aaj" : WEEKDAYS_SHORT[weekdayOf(d)]}</span>
-              <span className="text-lg font-semibold leading-none">{dd}</span>
-              <span className="sr-only">month {m}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* the jar and the rail of hooks */}
-      <div className="hook-board relative rounded-md border-2 border-[#1e1b18] p-3">
-        <div className="mb-2 flex items-center gap-3 text-[#fff4e0]">
-          <div ref={jarRef} className="relative grid size-14 shrink-0 place-items-center rounded-b-xl rounded-t-md border-2 border-[#77736b] bg-[#d9d6cf]" aria-label="Steel jar with your brass token">
-            {!hold && (
-              <div
-                key={pop}
-                ref={tokenRef}
-                role="button"
-                tabIndex={-1}
-                aria-label="Brass token. Drag it to a free hook, or tap a hook."
-                className={`relative size-8 cursor-grab rounded-full border-2 border-[#7a5414] bg-[#c9962e] shadow-[inset_0_0_0_3px_#f3d27a] after:absolute after:-inset-[8px] after:rounded-full after:content-[''] active:cursor-grabbing ${pop ? "token-pop" : ""}`}
-                style={{ touchAction: "none", transform: drag ? `translate(${drag.x - (jarRef.current?.getBoundingClientRect().left ?? 0) - 28}px, ${drag.y - (jarRef.current?.getBoundingClientRect().top ?? 0) - 28}px) scale(1.15)` : undefined, position: drag ? "relative" : undefined, zIndex: 20, opacity: busy && !drag ? 0 : 1 }}
-                onPointerDown={onDown}
-                onPointerMove={onMove}
-                onPointerUp={onUp}
-                onPointerCancel={() => setDrag(null)}
-              />
-            )}
+      {services.length > 1 && (
+        <fieldset className="min-w-0">
+          <legend className="step-h">
+            <span className="step-n" aria-hidden="true">1</span>
+            {s1}
+          </legend>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            {services.map((s) => (
+              <label key={s.id} className="choice-card">
+                <input
+                  type="radio"
+                  name="bk-service"
+                  className="sr-only"
+                  checked={svc === s.id}
+                  onChange={() => {
+                    if (hold) release(hold);
+                    setMsg("");
+                    autoPick.current = true;
+                    setSvc(s.id);
+                  }}
+                />
+                <span className="block font-semibold leading-tight">{s.name}</span>
+                <span className="mt-1 block text-sm">
+                  {s.minutes} min · {s.price ?? "Free"}
+                  {s.capacity > 1 ? ` · up to ${s.capacity} people` : ""}
+                </span>
+                {!s.auto && <span className="mt-1 block text-sm text-[#4a4038]">{laneName} confirms each request</span>}
+              </label>
+            ))}
           </div>
-          <p className="text-sm leading-snug">
-            {hold ? (
-              <>
-                Token hook pe hai. Naam likh ke pakka karo, <span className="mono text-[var(--haldi)]">{String(Math.floor(left / 60)).padStart(2, "0")}:{String(left % 60).padStart(2, "0")}</span> mein.
-              </>
-            ) : (
-              <>Token ko khaali hook pe le jao, ya hook pe tap karo. {cur.capacity > 1 ? `Har slot mein ${cur.capacity} seats.` : ""}</>
-            )}
-          </p>
-        </div>
-        <div
-          ref={railRef}
-          tabIndex={0}
-          role="listbox"
-          aria-label={`Slots on ${day}. Left and right move, up and down change the day, Enter places the token.`}
-          aria-activedescendant={slots?.[cursor] ? `hook-${cursor}` : undefined}
-          onKeyDown={onRailKey}
-          className="no-scrollbar relative overflow-x-auto pb-2 pt-3"
-          data-noswipe
-        >
-          <div className="hook-rod absolute left-0 right-0 top-3 h-3 rounded-full" style={{ minWidth: `${Math.max(1, slots?.length ?? 1) * 76}px` }} aria-hidden="true" />
-          <div className="flex gap-2" style={{ minWidth: "max-content" }}>
-            {slots === null &&
-              Array.from({ length: 6 }, (_, i) => (
-                <div key={i} className="flex w-[68px] flex-col items-center pt-3">
-                  <div className="skel h-12 w-9 rounded-full" />
-                  <div className="skel mt-2 h-3 w-12" />
-                </div>
-              ))}
-            {slots?.length === 0 && <p className="py-6 text-sm text-[#fff4e0]">Is din koi slot nahi. Agla din dekho.</p>}
-            {slots?.map((s, i) => {
-              const taken = s.seatsLeft <= 0;
-              const mine = hold?.start === s.start;
+        </fieldset>
+      )}
+
+      <fieldset className="min-w-0">
+        <legend className="step-h">
+          <span className="step-n" aria-hidden="true">{services.length > 1 ? 2 : 1}</span>
+          Choose a day
+        </legend>
+        <div className="relative mt-3 flex items-center gap-2">
+          <button type="button" className="day-arrow" aria-label="Earlier days" onClick={() => scrollDays(-1)}>
+            <svg viewBox="0 0 20 20" className="size-5" aria-hidden="true">
+              <path d="M12.5 4.5 7 10l5.5 5.5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
+          <div ref={daysRef} className="day-row no-scrollbar flex min-w-0 flex-1 snap-x gap-2 overflow-x-auto py-1" data-noswipe>
+            {days.map((d, i) => {
+              const wd = weekdayOf(d);
+              const [, m, dd] = d.split("-").map(Number);
+              const shut = closed(d);
+              const name = i === 0 ? "Today" : i === 1 ? "Tomorrow" : WEEKDAYS[wd];
               return (
-                <button
-                  key={s.start}
-                  id={`hook-${i}`}
-                  type="button"
-                  role="option"
-                  aria-selected={cursor === i}
-                  aria-label={`${fmtT(s.start, tz)}, ${taken ? "taken" : mine ? "your token" : `${s.seatsLeft} free`}`}
-                  data-slot={s.start}
-                  data-i={i}
-                  onClick={() => (taken ? refuse(s) : place(s))}
-                  className={`hook relative flex w-[68px] shrink-0 flex-col items-center pt-3 ${taken ? "is-taken" : ""} ${shake === s.start ? "shake" : ""}`}
-                  style={{ outline: cursor === i && !hold ? "2px dashed var(--haldi)" : undefined, outlineOffset: -2 }}
-                >
-                  <svg viewBox="0 0 40 52" className="h-12 w-9" aria-hidden="true">
-                    <path d="M20 0 v12 q0 8 8 8" fill="none" stroke="#1e1b18" strokeWidth="5" strokeLinecap="round" />
-                    <path d="M20 0 v12 q0 8 8 8" fill="none" stroke="#d9b45a" strokeWidth="3" strokeLinecap="round" />
-                    {(taken || (mine && !dropping)) && (
-                      <g style={{ animation: mine && crack ? "shake 120ms 3" : undefined }}>
-                        <circle cx="28" cy="34" r="11" fill={taken ? "#8a6a2a" : "#c9962e"} stroke="#7a5414" strokeWidth="1.5" />
-                        <circle cx="28" cy="34" r="7" fill="none" stroke="#f3d27a" strokeWidth="1" />
-                      </g>
-                    )}
-                    {!taken && !mine && <circle className="hook-ring" cx="28" cy="34" r="11" fill="none" stroke="#f3d27a" strokeWidth="1.5" strokeDasharray="3 3" />}
-                  </svg>
-                  <span className="mono mt-1 text-[0.72rem] text-[#fff4e0]">{fmtT(s.start, tz)}</span>
-                  {mine && !dropping ? (
-                    <span className="mono text-[0.66rem] text-[var(--haldi)]" aria-label={`Token aapka, ${Math.floor(left / 60)} minute ${left % 60} second baaki`}>
-                      {String(Math.floor(left / 60)).padStart(2, "0")}:{String(left % 60).padStart(2, "0")}
-                    </span>
-                  ) : (
-                    cur.capacity > 1 && !taken && <span className="mono text-[0.62rem] text-[var(--haldi)]">{s.seatsLeft} seats</span>
-                  )}
-                  {taken && <span className="mono text-[0.62rem] uppercase tracking-wider text-[#e9c8a0]">bhara</span>}
-                </button>
+                <label key={d} data-day={d} className={`day-chip snap-start ${shut ? "is-closed" : ""}`}>
+                  <input
+                    type="radio"
+                    name="bk-day"
+                    className="sr-only"
+                    checked={d === day}
+                    aria-label={`${name}, ${i < 2 ? `${WEEKDAYS[wd]} ` : ""}${dd} ${MONTHS_LONG[m - 1]}${shut ? ", closed" : ""}`}
+                    onChange={() => {
+                      autoPick.current = false;
+                      setMsg("");
+                      setDay(d);
+                    }}
+                  />
+                  <span className="text-xs font-semibold" aria-hidden="true">
+                    {i === 0 ? "Today" : WEEKDAYS_SHORT[wd]}
+                  </span>
+                  <span className="text-xl font-semibold leading-none tabular-nums" aria-hidden="true">
+                    {dd}
+                  </span>
+                  <span className="text-xs" aria-hidden="true">
+                    {shut ? "Closed" : MONTHS[m - 1]}
+                  </span>
+                </label>
               );
             })}
           </div>
+          <button type="button" className="day-arrow" aria-label="Later days" onClick={() => scrollDays(1)}>
+            <svg viewBox="0 0 20 20" className="size-5" aria-hidden="true">
+              <path d="M7.5 4.5 13 10l-5.5 5.5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
         </div>
-        {crack && <p className="mono mt-1 text-[var(--haldi)]">Token toot gaya: slot chala gaya</p>}
-      </div>
-      <p className="min-h-6 text-sm" aria-live="polite">
-        {msg}
-      </p>
+      </fieldset>
+
+      <section aria-labelledby="bk-times-h" className="min-w-0">
+        <h2 id="bk-times-h" className="step-h">
+          <span className="step-n" aria-hidden="true">{services.length > 1 ? 3 : 2}</span>
+          Choose a time
+        </h2>
+        <p className="mt-1 text-sm text-[var(--muted)]">
+          {cur.name}, {fmtD(`${day}T12:00:00Z`, "UTC")}. Times are in the shop&apos;s time zone.
+        </p>
+        <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-4" aria-busy={slots === null}>
+          {slots === null && Array.from({ length: 8 }, (_, i) => <span key={i} className="skel h-14 rounded-md" aria-hidden="true" />)}
+          {slots?.map((s) => {
+            const mine = !!heldHere && hold!.start === s.start;
+            const full = s.seatsLeft <= 0 && !mine;
+            return (
+              <button
+                key={s.start}
+                type="button"
+                className={`time-btn ${mine ? "is-mine" : ""}`}
+                disabled={full || busy !== null}
+                aria-pressed={mine}
+                aria-label={`${fmtT(s.start, tz)}, ${mine ? "held for you" : full ? "full" : cur.capacity > 1 ? `${s.seatsLeft} of ${cur.capacity} places left` : "free"}`}
+                onClick={() => pick(s)}
+              >
+                <span className="font-semibold tabular-nums">{busy === s.start ? "Holding…" : fmtT(s.start, tz)}</span>
+                <span className="text-xs">{mine ? "Yours" : full ? "Full" : cur.capacity > 1 ? `${s.seatsLeft} of ${cur.capacity} left` : "Free"}</span>
+              </button>
+            );
+          })}
+        </div>
+        {slots?.length === 0 && (
+          <p className="mt-3 rounded-md border-2 border-dashed border-[var(--line)] p-3">
+            {loadErr ? "Could not load the times. Please check your connection and try again." : closed(day) ? "Closed on this day. Please choose another day." : "No free times on this day. Please choose another day."}
+            {loadErr && (
+              <button type="button" className="btn ml-2" onClick={load}>
+                Try again
+              </button>
+            )}
+          </p>
+        )}
+        <p className="mt-3 min-h-6" role="status" aria-live="polite">
+          {msg}
+        </p>
+      </section>
 
       {hold && (
-        <form onSubmit={confirm} className="chit max-w-md px-4 pb-4 pt-5" style={{ animation: "plane-land 330ms var(--spring-ui) both" }}>
-          <p className="sign text-xl">{fmtD(hold.start, tz)}, {fmtT(hold.start, tz)}</p>
+        <form ref={formRef} onSubmit={confirm} noValidate className="booking-form scroll-mt-24 rounded-md border-2 border-[#1e1b18] bg-[var(--paper)] p-4 text-[#1e1b18] sm:p-5" style={{ boxShadow: "var(--shadow-paper)" }}>
+          <p className="text-lg font-semibold">
+            {services.find((s) => s.id === hold.service)?.name}, {fmtD(hold.start, tz)} at {fmtT(hold.start, tz)}
+          </p>
+          <p className="mt-1">
+            We are holding this time for you for <span className="font-semibold tabular-nums">{mmss(left)}</span>.
+          </p>
           <label className="lbl" htmlFor="bk-name">
-            Naam *
+            Your name
           </label>
-          <input id="bk-name" className="field" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} autoComplete="name" maxLength={80} />
+          <input id="bk-name" className="field" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} autoComplete="name" required minLength={2} maxLength={80} aria-invalid={!!errs.name} aria-describedby={errs.name ? "bk-name-err" : undefined} />
+          {errs.name && (
+            <p id="bk-name-err" className="err mt-1">
+              {errs.name}
+            </p>
+          )}
           <label className="lbl" htmlFor="bk-contact">
-            WhatsApp ya email *
+            WhatsApp number or email
           </label>
-          <input id="bk-contact" className="field" value={form.contact} onChange={(e) => setForm({ ...form, contact: e.target.value })} autoComplete="email" maxLength={120} />
+          <input id="bk-contact" className="field" value={form.contact} onChange={(e) => setForm({ ...form, contact: e.target.value })} autoComplete="on" required maxLength={120} aria-invalid={!!errs.contact} aria-describedby={errs.contact ? "bk-contact-err" : "bk-contact-help"} />
+          {errs.contact ? (
+            <p id="bk-contact-err" className="err mt-1">
+              {errs.contact}
+            </p>
+          ) : (
+            <p id="bk-contact-help" className="mt-1 text-sm text-[#4a4038]">
+              {laneName} uses this to reach you about the booking.
+            </p>
+          )}
           <label className="lbl" htmlFor="bk-note">
-            Kuch kehna hai? (optional)
+            Note for {laneName} (optional)
           </label>
           <input id="bk-note" className="field" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} maxLength={300} />
-          {formErr && <p className="err mt-2">{formErr}</p>}
+          {errs.form && (
+            <p className="err mt-3" role="alert">
+              {errs.form}
+            </p>
+          )}
           <div className="mt-4 flex flex-wrap gap-2">
-            <button className="cta" disabled={busy}>
-              {busy ? "Ho raha hai…" : cur.auto ? "Slot pakka karo" : "Request bhejo"}
+            <button className="cta" disabled={busy !== null}>
+              {busy === "book" ? "Booking…" : services.find((s) => s.id === hold.service)?.auto ? "Confirm booking" : "Send request"}
             </button>
             <button
               type="button"
               className="btn"
               onClick={() => {
-                releaseHold();
-                setMsg("Token jar mein wapas");
+                release();
+                setMsg("The time is free again. Choose another time.");
               }}
             >
-              Token wapas
+              Choose another time
             </button>
           </div>
         </form>

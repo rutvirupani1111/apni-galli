@@ -82,13 +82,6 @@ export function hmStr(min: number): string {
   return `${pad(Math.floor(min / 60) % 24)}:${pad(min % 60)}`;
 }
 
-/** "7 baje", "7:30 baje" for Hinglish signage. */
-export function baje(min: number): string {
-  const h24 = Math.floor(min / 60) % 24;
-  const mm = min % 60;
-  const h = h24 % 12 === 0 ? 12 : h24 % 12;
-  return mm ? `${h}:${pad(mm)} baje` : `${h} baje`;
-}
 /** "4 pm", "10:30 am". */
 export function ampm(min: number): string {
   const h24 = Math.floor(min / 60) % 24;
@@ -99,7 +92,6 @@ export function ampm(min: number): string {
 
 export const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 export const WEEKDAYS_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-export const WEEKDAYS_HI = ["Itvaar", "Somvaar", "Mangalvaar", "Budhvaar", "Guruvaar", "Shukravaar", "Shanivaar"];
 
 export function fmtInTz(iso: string | Date, tz: string, opts: Intl.DateTimeFormatOptions): string {
   return new Intl.DateTimeFormat("en-IN", { timeZone: tz, ...opts }).format(typeof iso === "string" ? new Date(iso) : iso);

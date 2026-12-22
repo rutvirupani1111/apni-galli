@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 export function StudioTabs({ laneId, handle, live }: { laneId: string; handle: string; live: boolean }) {
   const path = usePathname();
   const tabs = [
-    ["galla", "Galla"],
+    ["galla", "Inbox"],
     ["edit", "Edit"],
     ["settings", "Settings"],
     ["insights", "Insights"],
@@ -18,7 +18,7 @@ export function StudioTabs({ laneId, handle, live }: { laneId: string; handle: s
       ))}
       {live && (
         <a href={`/w/${handle}`} className="btn ml-auto shrink-0" target="_blank" rel="noreferrer">
-          Live /w/{handle}
+          View website
         </a>
       )}
     </nav>

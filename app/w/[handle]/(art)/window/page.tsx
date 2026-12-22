@@ -7,7 +7,7 @@ export const revalidate = 300;
 export async function generateStaticParams() {
   return [];
 }
-export const metadata = { title: "Shopfront Window" };
+export const metadata = { title: "Our work" };
 
 export default async function WindowPage({ params }: { params: Promise<{ handle: string }> }) {
   const { handle } = await params;

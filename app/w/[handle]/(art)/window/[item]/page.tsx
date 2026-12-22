@@ -19,7 +19,7 @@ export async function generateMetadata({ params }: { params: Promise<{ handle: s
   const lane = await loadPublicLane(handle);
   const it = lane?.doc.window.items.find((i) => i.id === item);
   if (!lane || !it) return {};
-  return { title: `${it.title}: ${lane.doc.name}`, description: it.blurb };
+  return { title: `${it.title}: ${lane.doc.name}`, description: it.blurb, openGraph: { title: `${it.title}: ${lane.doc.name}`, description: it.blurb, images: [`/w/${handle}/og?scene=window`] } };
 }
 
 export default async function ItemPage({ params }: { params: Promise<{ handle: string; item: string }> }) {
@@ -29,27 +29,34 @@ export default async function ItemPage({ params }: { params: Promise<{ handle: s
   if (!lane || !it) notFound();
   const jsonLd = { "@context": "https://schema.org", "@type": it.price_paise ? "Product" : "CreativeWork", name: it.title, description: it.blurb, url: `${baseUrl()}/w/${handle}/window/${it.id}`, ...(it.price_paise ? { offers: { "@type": "Offer", price: (it.price_paise / 100).toFixed(2), priceCurrency: "INR" } } : {}) };
   const verb = lane.doc.menuMode === "catalogue" && it.price_paise ? "Reserve this piece" : "Ask about this";
+  const back = lane.doc.window.title || "Our work";
   return (
     <SceneRoot scene="window">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }} />
       <article className="mx-auto grid max-w-5xl gap-8 px-4 pt-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:items-start">
-        <div className="relative aspect-[3/4] w-full min-w-0 self-start border-2 border-[#1e1b18] md:sticky md:top-24" style={{ background: "var(--lane-c)", boxShadow: "var(--shadow-paper)" }}>
+        <div className="relative aspect-[3/4] w-full min-w-0 self-start border-2 border-[#1e1b18] md:sticky md:top-24" style={{ background: "var(--lane-c)", boxShadow: "var(--shadow-paper)" }} aria-hidden="true">
           <svg viewBox="0 0 200 260" className="absolute inset-0 h-full w-full" aria-hidden="true">
             <CoverMotif motif={it.motif} seed={lane.doc.seed} />
           </svg>
-          {it.stamp && <span className="stamp stamp-in absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-4xl">{it.stamp === "sold" ? "SOLD" : "BOOKED OUT"}</span>}
+          {it.stamp && <span className="stamp stamp-in absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-4xl">{it.stamp === "sold" ? "SOLD" : "BOOKED UP"}</span>}
         </div>
         <div className="min-w-0">
-          <WalkLink href={`/w/${handle}/window`} className="tap mono underline">
-            ← Back to our work
+          <WalkLink href={`/w/${handle}/window`} className="tap underline">
+            ← Back to {back}
           </WalkLink>
           <h1 className="mast t-mast mt-3 outline-none">{it.title}</h1>
-          {it.tag && <p className="mono mt-1 uppercase text-[var(--lane-a)]">{it.tag}</p>}
+          {it.tag && <p className="mt-1 text-sm font-semibold">{it.tag}</p>}
+          {it.stamp && <p className="mt-1 font-semibold">{it.stamp === "sold" ? "Sold" : "Booked up for now"}</p>}
           <p className="mt-3 text-lg">{it.blurb}</p>
-          {it.price_paise ? <p className="mono mt-3 inline-block rotate-[-2deg] border-2 border-[#1e1b18] bg-[var(--haldi)] px-2 text-xl text-[#1e1b18]">{rupees(it.price_paise)}</p> : null}
+          {it.price_paise ? <p className="mt-3 inline-block rounded-sm border-2 border-[#1e1b18] bg-[var(--haldi)] px-2 text-xl font-semibold tabular-nums text-[#1e1b18]">{rupees(it.price_paise)}</p> : null}
           <div className="mt-6">
             {it.stamp === "sold" ? (
-              <p className="text-[var(--muted)]">This piece is sold. Want something like it? Ask a question on the home page.</p>
+              <p className="text-[var(--muted)]">
+                This piece is sold. Want something like it?{" "}
+                <a className="underline" href={`/w/${handle}#ask`}>
+                  Ask a question
+                </a>
+              </p>
             ) : (
               <ChitForm handle={handle} scene="window" fields={lane.doc.chitFields} prefill={{ msg: `${verb}: ${it.title}`, piece: it.title }} about={it.title} title={verb} />
             )}

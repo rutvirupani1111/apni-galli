@@ -9,7 +9,7 @@ function Frame({ art, title, line, children }: { art: ReactNode; title: string; 
         {art}
       </div>
       <div>
-        <p className="sign text-2xl leading-tight">{title}</p>
+        <p className="text-xl font-semibold leading-tight">{title}</p>
         <p className="mt-1 max-w-prose text-[var(--muted)]">{line}</p>
         {children && <div className="mt-3 flex flex-wrap gap-2">{children}</div>}
       </div>
@@ -21,8 +21,8 @@ function Frame({ art, title, line, children }: { art: ReactNode; title: string; 
 export function EmptyRack({ children }: { children?: ReactNode }) {
   return (
     <Frame
-      title="Khidki abhi khaali hai"
-      line="Owner ne abhi koi kaam ya saaman nahi lagaya. Naya maal lagte hi yahan cover dikhenge."
+      title="Nothing here yet"
+      line="The shop has not added any work yet. New pieces will show here."
       art={
         <svg viewBox="0 0 220 150">
           <rect x="6" y="18" width="208" height="10" rx="3" fill="#7a3b1e" stroke="#1e1b18" strokeWidth="2" />
@@ -46,8 +46,8 @@ export function EmptyRack({ children }: { children?: ReactNode }) {
 export function EmptyBoard({ children }: { children?: ReactNode }) {
   return (
     <Frame
-      title="Board abhi khaali hai"
-      line="Aaj ka menu abhi chalk se likha nahi gaya. Kuch khaas chahiye to chit bhejo."
+      title="No items to order yet"
+      line="The shop has not added its menu yet. You can still ask a question."
       art={
         <svg viewBox="0 0 220 150">
           <rect x="10" y="6" width="200" height="132" rx="4" fill="#24302b" stroke="#3b2a12" strokeWidth="10" />
@@ -68,8 +68,8 @@ export function EmptyBoard({ children }: { children?: ReactNode }) {
 export function EmptyHooks({ children }: { children?: ReactNode }) {
   return (
     <Frame
-      title="Abhi koi slot nahi khula"
-      line="Owner ne booking ke liye koi service nahi lagayi. Neeche chit likh do, woh khud batayenge kab milna hai."
+      title="Nothing to book yet"
+      line="The shop has not opened any times for booking. Ask a question and they will suggest a time."
       art={
         <svg viewBox="0 0 220 110">
           <rect x="0" y="0" width="220" height="110" rx="6" fill="#5a3a1a" stroke="#1e1b18" strokeWidth="2" />
@@ -100,8 +100,8 @@ export function EmptyNotes() {
         <circle cx="60" cy="14" r="6" fill="var(--sindoor)" stroke="#1e1b18" strokeWidth="1.5" />
       </svg>
       <div className="rounded bg-[var(--paper)] p-3 text-[#1e1b18]">
-        <p className="sign text-xl">Abhi koi note nahi lagi</p>
-        <p className="text-sm">Links, offers aur khabar yahan pin hongi. Tab tak Rooftop pe seedha baat karo.</p>
+        <p className="text-xl font-semibold">No links yet</p>
+        <p className="text-sm">Links and news from the shop will show here. You can reach them on the Contact page.</p>
       </div>
     </div>
   );

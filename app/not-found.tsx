@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { Lost } from "@/components/lane/Lost";
 
-export const metadata: Metadata = { title: "Yeh rasta nahi mila", robots: { index: false } };
+export const metadata: Metadata = { title: "Page not found", robots: { index: false } };
 
 export default function NotFound() {
-  return <Lost title="Yeh rasta nahi mila" line="Link mein shayad ek akshar idhar udhar ho gaya. Galli wall pe saari khuli galliyan hain, ya ghar wapas chalo." />;
+  return <Lost line="This link does not lead to a page. A letter may be missing or out of place." />;
 }

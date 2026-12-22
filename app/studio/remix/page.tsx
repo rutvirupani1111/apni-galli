@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { currentOwner } from "@/lib/auth";
 import { withOwner } from "@/lib/db";
 import type { LaneDoc } from "@/lib/doc";
-import { SCENE_META } from "@/lib/doc";
+import { SCENE_NAME } from "@/lib/doc";
 import { dna, type DnaKey } from "@/lib/dna";
 import { triadVars } from "@/lib/palette";
 import { remixBuilding, sourceBuilding } from "@/lib/remix";
@@ -12,7 +12,7 @@ import { Facade } from "@/components/art/facades";
 import { KitDefs } from "@/components/art/kit";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Remix this building", robots: { index: false } };
+export const metadata: Metadata = { title: "Copy this page's design", robots: { index: false } };
 
 async function take(f: FormData) {
   "use server";
@@ -23,16 +23,24 @@ async function take(f: FormData) {
   const here = `/studio/remix?from=${encodeURIComponent(from)}&scene=${encodeURIComponent(scene)}`;
   if (!me) redirect(`/login?next=${encodeURIComponent(here)}`);
   let ok = false;
-  let msg = "";
+  let code = "server";
   try {
     await remixBuilding(me.id, laneId, from, scene);
     ok = true;
   } catch (e) {
-    msg = e instanceof HttpError ? e.message : "Server pe gadbad. Dobara try karo.";
+    if (e instanceof HttpError && e.code in REMIX_ERRORS) code = e.code;
   }
-  // the editor opens on the borrowed building, in the draft; nothing goes live until the owner publishes
-  redirect(ok ? `/studio/${laneId}/edit?remixed=${encodeURIComponent(scene)}` : `${here}&err=${encodeURIComponent(msg)}`);
+  // the editor opens on the borrowed page, in the draft; nothing goes live until the owner publishes
+  redirect(ok ? `/studio/${laneId}/edit?remixed=${encodeURIComponent(scene)}` : `${here}&err=${code}`);
 }
+
+/** Errors travel as codes, so a link can never put its own words on this page. */
+const REMIX_ERRORS: Record<string, string> = {
+  no_building: "That page no longer exists.",
+  no_lane: "That website is not yours.",
+  same_lane: "That page is already part of this website.",
+  server: "Something went wrong. Please try again.",
+};
 
 export default async function RemixBuilding({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
@@ -49,51 +57,51 @@ export default async function RemixBuilding({ searchParams }: { searchParams: Pr
     <main className="mx-auto min-h-dvh max-w-5xl px-4 py-6">
       <KitDefs />
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <a href="/studio" className="sign inline-flex min-h-11 items-center rounded border-2 border-[#1e1b18] bg-[var(--rani)] px-3 py-1 text-xl text-[#fff4e0]" style={{ boxShadow: "var(--shadow-paper-sm)" }}>
+        <a href="/studio" className="sign inline-flex min-h-11 items-center rounded border-2 border-[#1e1b18] name-plate px-3 py-1 text-xl" style={{ boxShadow: "var(--shadow-paper-sm)" }}>
           Apni Galli
         </a>
-        <span className="mono text-xs">{me.email}</span>
+        <span className="text-sm">{me.email}</span>
       </header>
 
       {!src ? (
         <section className="mt-10 max-w-xl">
-          <h1 className="mast t-mast">Yeh building nahi mili</h1>
-          <p className="mt-3">The lane may have been unpublished, or it no longer has this building.</p>
+          <h1 className="mast t-mast">This page was not found</h1>
+          <p className="mt-3">The website may have been taken offline, or it no longer has this page.</p>
           <a className="btn mt-4" href="/galli">
-            Galliyan dekho
+            See examples
           </a>
         </section>
       ) : (
         <>
-          <h1 className="mast t-mast mt-8">Remix this building</h1>
+          <h1 className="mast t-mast mt-8">Copy this page&apos;s design</h1>
           <p className="mt-2 max-w-2xl">
-            You borrow the <b>{SCENE_META[src.scene].name}</b> of <b>{src.lane.doc.name}</b>: its facade and the way its props stand. Your text, photos,
-            prices, hours and UPI stay yours, and theirs never come across. It lands in your draft; nothing goes live until you publish.
+            You copy the drawing of the <b>{SCENE_NAME[src.scene]}</b> page of <b>{src.lane.doc.name}</b>. Your text, photos, prices, hours and UPI stay
+            yours, and theirs are never copied. It goes into your draft; nothing goes live until you publish.
           </p>
-          {sp.err && (
-            <p role="alert" className="mono mt-4 inline-block rounded border-2 border-[var(--sindoor)] px-2 py-1 text-sm">
-              {sp.err}
+          {sp.err && REMIX_ERRORS[sp.err] && (
+            <p role="alert" className="mt-4 inline-block rounded border-2 border-[var(--sindoor)] px-2 py-1 text-sm">
+              {REMIX_ERRORS[sp.err]}
             </p>
           )}
 
           <div className="mt-6 grid items-end gap-6 sm:grid-cols-[minmax(0,14rem)_1fr]">
             <figure className="rounded-md border-2 border-[var(--soot)] bg-[var(--paper)] p-3" style={{ ...(triadVars(src.dna.palette) as React.CSSProperties), boxShadow: "var(--shadow-paper)" }}>
-              <Facade scene={src.scene} ctx={{ dna: src.dna, name: src.lane.doc.name, hi: src.lane.doc.nameHi, seed: src.lane.doc.seed }} label={`${SCENE_META[src.scene].name} of ${src.lane.doc.name}`} />
-              <figcaption className="mono mt-2 text-xs">
-                {src.lane.doc.name} · facade {src.variant + 1}
+              <Facade scene={src.scene} ctx={{ dna: src.dna, name: src.lane.doc.name, hi: src.lane.doc.nameHi, seed: src.lane.doc.seed }} />
+              <figcaption className="mt-2 text-sm">
+                {src.lane.doc.name} · drawing {src.variant + 1}
               </figcaption>
             </figure>
 
             {mine.length === 0 ? (
               <div className="rounded-md border-2 border-dashed border-[var(--soot)] p-5">
-                <p className="sign text-2xl">Abhi aapki koi galli nahi hai</p>
-                <p className="mt-1 text-sm">Start one from this lane&apos;s structure, then borrow buildings into it.</p>
+                <p className="text-2xl font-semibold">You do not have a website yet</p>
+                <p className="mt-1 text-sm">Start one with the same layout as this website, then copy pages into it.</p>
                 <a className="cta mt-3" href={`/try?remix=${encodeURIComponent(src.lane.handle)}`}>
-                  Remix the whole lane
+                  Copy the whole layout
                 </a>
               </div>
             ) : (
-              <ul className="grid gap-5 sm:grid-cols-2" aria-label="Your lanes">
+              <ul className="grid gap-5 sm:grid-cols-2" aria-label="Your websites">
                 {mine.map((l) => {
                   // your lane, wearing the borrowed facade in your own colours: exactly what the draft will show
                   const d = dna(l.draft.seed, l.draft.pins, { [`v_${src.scene}`]: src.variant } as Partial<Record<DnaKey, number>>);
@@ -104,14 +112,14 @@ export default async function RemixBuilding({ searchParams }: { searchParams: Pr
                         <Facade scene={src.scene} ctx={{ dna: d, name: l.draft.name, hi: l.draft.nameHi, seed: l.draft.seed }} />
                       </div>
                       <p className="sign mt-2 text-2xl">{l.draft.name}</p>
-                      <p className="mono text-xs text-[var(--muted)]">
-                        /w/{l.handle} · {has ? "replaces your " + SCENE_META[src.scene].name : "adds a " + SCENE_META[src.scene].name + " to your street"}
+                      <p className="text-sm text-[var(--muted)]">
+                        /w/{l.handle} · {has ? `replaces the drawing of your ${SCENE_NAME[src.scene]} page` : `adds a ${SCENE_NAME[src.scene]} page`}
                       </p>
                       <form action={take} className="mt-3">
                         <input type="hidden" name="from" value={src.lane.handle} />
                         <input type="hidden" name="scene" value={src.scene} />
                         <input type="hidden" name="lane" value={l.id} />
-                        <button className="cta">Is galli mein lagao</button>
+                        <button className="cta">Use on this website</button>
                       </form>
                     </li>
                   );

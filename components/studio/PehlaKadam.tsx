@@ -1,5 +1,5 @@
 "use client";
-// Pehla Kadam: four steps on one screen, and the lane builds itself behind them as you answer.
+// Onboarding ("Pehla Kadam" in the code): four short steps, and the website's drawing builds itself as you answer.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Facade } from "@/components/art/facades";
 import { KitDefs } from "@/components/art/kit";
@@ -22,7 +22,7 @@ const slug = (s: string) =>
 
 const TZS = ["Asia/Kolkata", "Asia/Dubai", "Asia/Singapore", "Europe/London", "America/New_York", "America/Los_Angeles", "Australia/Sydney"];
 
-export function PehlaKadam({ loggedIn, remix }: { loggedIn: boolean; remix: { handle: string; name: string; seed: number; pins: Pins } | null }) {
+export function PehlaKadam({ loggedIn, remix, host }: { loggedIn: boolean; remix: { handle: string; name: string; seed: number; pins: Pins } | null; host: string }) {
   const [step, setStep] = useState(1);
   const [trade, setTrade] = useState<TradeKey | null>(null);
   const [name, setName] = useState("");
@@ -72,32 +72,32 @@ export function PehlaKadam({ loggedIn, remix }: { loggedIn: boolean; remix: { ha
   const pins = remix?.pins ?? {};
   const seed = seeds[pick];
   const d = useMemo(() => dna(seed, pins), [seed, pins]);
-  const shownName = name || "Aapki dukaan";
+  const shownName = name || "Your shop";
 
   const next = () => {
     setErr("");
-    if (step === 1 && !trade) return setErr("Ek signboard chuno");
+    if (step === 1 && !trade) return setErr("Choose the kind of business you run.");
     if (step === 2) {
-      if (name.trim().length < 2) return setErr("Dukaan ka naam likho");
-      if (!avail?.ok) return setErr(avail?.why || "Handle check ho raha hai");
-      if (upi && !/^[\w.\-]{2,}@[a-zA-Z]{2,}$/.test(upi)) return setErr("UPI ID aisi dikhti hai: naam@okbank");
+      if (name.trim().length < 2) return setErr("Please enter your business name.");
+      if (!avail?.ok) return setErr(avail?.why || "Please wait while we check the address.");
+      if (upi && !/^[\w.\-]{2,}@[a-zA-Z]{2,}$/.test(upi)) return setErr("A UPI ID looks like name@okbank.");
     }
     setStep((s) => Math.min(4, s + 1));
   };
 
   async function importLinks() {
-    setLtMsg("Le rahe hain…");
+    setLtMsg("Getting your links…");
     const r = await fetch("/api/studio/linktree", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: lt }) }).catch(() => null);
     const j = r ? await r.json().catch(() => ({})) : {};
     if (r?.ok) {
       setLinks(j.links);
-      setLtMsg(`${j.links.length} links mile, noticeboard pe lagenge`);
-    } else setLtMsg(j.error ?? "Nahi hua");
+      setLtMsg(`${j.links.length} ${j.links.length === 1 ? "link" : "links"} found. They will show on your Links page.`);
+    } else setLtMsg(j.error ?? "Could not get the links. Please check the address.");
   }
 
   async function finish() {
     setErr("");
-    if (!loggedIn && (!acct.email || acct.password.length < 8)) return setErr("Email aur 8+ character ka password");
+    if (!loggedIn && (!acct.email || acct.password.length < 8)) return setErr("Enter your email and a password of at least 8 characters.");
     setBusy(true);
     const r = await fetch("/api/studio/new", {
       method: "POST",
@@ -121,7 +121,7 @@ export function PehlaKadam({ loggedIn, remix }: { loggedIn: boolean; remix: { ha
     }).catch(() => null);
     const j = r ? await r.json().catch(() => ({})) : {};
     setBusy(false);
-    if (!r?.ok) return setErr(j.error ?? "Network nahi hai");
+    if (!r?.ok) return setErr(j.error ?? "No internet connection. Please try again.");
     try {
       sessionStorage.setItem("galli-onboard-ms", String(Date.now() - t0.current));
     } catch {}
@@ -131,23 +131,25 @@ export function PehlaKadam({ loggedIn, remix }: { loggedIn: boolean; remix: { ha
   return (
     <div className="grid gap-6 lg:grid-cols-[1fr_420px]" style={triadVars(d.palette) as React.CSSProperties}>
       <KitDefs awning={d.awning} />
-      <section className="order-2 lg:order-1">
-        <ol className="mono flex gap-2 text-xs uppercase" aria-label="Steps">
-          {["Kaam", "Naam", "Samay", "Galli"].map((s, i) => (
-            <li key={s} className="flex items-center gap-1">
-              <span className="grid size-7 place-items-center rounded-full border-2 border-[var(--soot)]" style={{ background: step > i ? "var(--soot)" : "transparent", color: step > i ? "var(--chalk)" : "var(--soot)" }}>
+      <section className="min-w-0">
+        <ol className="flex flex-wrap gap-x-3 gap-y-1 text-sm" aria-label={`Step ${step} of 4`}>
+          {["Business", "Name", "Hours", "Design"].map((s, i) => (
+            <li key={s} className="flex items-center gap-1.5" aria-current={step === i + 1 ? "step" : undefined}>
+              <span className="grid size-7 place-items-center rounded-full border-2 border-[var(--soot)] font-semibold" style={{ background: step > i ? "var(--soot)" : "transparent", color: step > i ? "var(--chalk)" : "var(--soot)" }} aria-hidden="true">
                 {i + 1}
               </span>
-              <span className="hidden sm:inline">{s}</span>
+              <span className={step === i + 1 ? "font-semibold" : ""}>{s}</span>
             </li>
           ))}
         </ol>
-        {remix && <p className="mono mt-3 rounded bg-[var(--haldi)] px-2 py-1 text-xs text-[#1e1b18]">Remix: {remix.name} ka dhaancha (buildings, seed, pins). Unka text, photos, prices kuch nahi aata.</p>}
+        {remix && <p className="mt-3 rounded bg-[var(--haldi)] px-2 py-1 text-sm text-[#1e1b18]">You are copying the layout of {remix.name}: its pages and drawing. Their text, photos and prices are not copied.</p>}
 
         <div key={step} className="mt-5" style={{ animation: "plane-land 330ms var(--spring-ui) both" }}>
           {step === 1 && (
             <fieldset>
-              <legend className="mast t-mast">Aap kya karte ho?</legend>
+              <legend>
+                <h1 className="mast t-mast">What kind of business do you run?</h1>
+              </legend>
               <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
                 {(Object.values(TRADES) as (typeof TRADES)[TradeKey][]).map((tr, i) => (
                   <button
@@ -155,14 +157,13 @@ export function PehlaKadam({ loggedIn, remix }: { loggedIn: boolean; remix: { ha
                     type="button"
                     aria-pressed={trade === tr.key}
                     onClick={() => setTrade(tr.key)}
-                    className="relative min-h-24 rounded-[5px] border-2 border-[#1e1b18] p-3 text-left transition-transform active:scale-[.97]"
-                    style={{ background: trade === tr.key ? "var(--lane-a)" : ["var(--lane-b)", "var(--lane-c)", "var(--tin)", "var(--paper)"][i % 4], color: trade === tr.key ? "var(--on-lane-a)" : i % 4 === 0 ? "var(--on-lane-b)" : "#1e1b18", transform: `rotate(${((i % 3) - 1) * 0.8}deg)`, boxShadow: "var(--shadow-paper-sm)" }}
+                    className="relative min-h-20 rounded-md border-2 border-[#1e1b18] p-3 text-left transition-transform active:scale-[.98]"
+                    style={{ background: trade === tr.key ? "#1e1b18" : "var(--paper)", color: trade === tr.key ? "#fff4e0" : "#1e1b18", boxShadow: "var(--shadow-paper-sm)" }}
                   >
-                    {[0, 1].map((k) => (
-                      <span key={k} className="absolute top-1.5 size-2 rounded-full border border-[#1e1b18] bg-[#cfc6b4]" style={{ [k ? "right" : "left"]: 6 }} aria-hidden="true" />
-                    ))}
-                    <span className="sign block text-2xl leading-none">{tr.hi}</span>
-                    <span className="mt-1 block text-sm font-semibold leading-tight">{tr.label}</span>
+                    <span className="block font-semibold leading-tight">{tr.label}</span>
+                    <span lang="hi" className="deva mt-1 block text-sm">
+                      {tr.hi}
+                    </span>
                   </button>
                 ))}
               </div>
@@ -171,20 +172,20 @@ export function PehlaKadam({ loggedIn, remix }: { loggedIn: boolean; remix: { ha
 
           {step === 2 && (
             <div className="grid max-w-xl gap-3">
-              <h2 className="mast t-mast">Naam aur pata</h2>
-              <label className="mono text-xs uppercase" htmlFor="pk-name">
-                Dukaan ka naam
+              <h1 className="mast t-mast">Name and address</h1>
+              <label className="lbl" htmlFor="pk-name">
+                Your business name
               </label>
               <input id="pk-name" className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} autoFocus />
-              <label className="mono text-xs uppercase" htmlFor="pk-hi">
-                Hindi mein (optional)
+              <label className="lbl" htmlFor="pk-hi">
+                Name in Hindi (optional)
               </label>
-              <input id="pk-hi" className="input font-deva" value={nameHi} onChange={(e) => setNameHi(e.target.value)} maxLength={60} placeholder="जैसे: मीठी रसोई" />
-              <label className="mono text-xs uppercase" htmlFor="pk-handle">
-                Galli ka pata
+              <input id="pk-hi" lang="hi" className="input deva" value={nameHi} onChange={(e) => setNameHi(e.target.value)} maxLength={60} placeholder="For example: मीठी रसोई" />
+              <label className="lbl" htmlFor="pk-handle">
+                Website address
               </label>
-              <div className="flex items-center gap-1">
-                <span className="mono text-sm text-[var(--muted)]">/w/</span>
+              <div className="flex min-w-0 items-center gap-1">
+                <span className="shrink-0 text-sm text-[var(--muted)]">{host}/w/</span>
                 <input
                   id="pk-handle"
                   className="input"
@@ -198,19 +199,19 @@ export function PehlaKadam({ loggedIn, remix }: { loggedIn: boolean; remix: { ha
                 />
               </div>
               <p id="pk-handle-msg" className="text-sm" aria-live="polite" style={{ color: avail ? (avail.ok ? "var(--peacock)" : "var(--sindoor)") : "var(--muted)" }}>
-                {handle.length < 3 ? "Kam se kam 3 akshar" : avail === null ? "Check ho raha hai…" : avail.ok ? "Khaali hai, aapka" : avail.why}
+                {handle.length < 3 ? "At least 3 letters" : avail === null ? "Checking…" : avail.ok ? "Available" : avail.why}
               </p>
               <div className="grid gap-3 sm:grid-cols-3">
                 <label className="text-sm">
-                  <span className="mono block text-xs uppercase">WhatsApp</span>
-                  <input className="input" value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} inputMode="tel" placeholder="+91 98…" />
+                  <span className="block font-semibold">WhatsApp number</span>
+                  <input className="input" value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} inputMode="tel" autoComplete="tel" />
                 </label>
                 <label className="text-sm">
-                  <span className="mono block text-xs uppercase">UPI ID</span>
-                  <input className="input" value={upi} onChange={(e) => setUpi(e.target.value.trim())} placeholder="naam@okbank" />
+                  <span className="block font-semibold">UPI ID</span>
+                  <input className="input" value={upi} onChange={(e) => setUpi(e.target.value.trim())} placeholder="name@okbank" />
                 </label>
                 <label className="text-sm">
-                  <span className="mono block text-xs uppercase">Shehar</span>
+                  <span className="block font-semibold">City</span>
                   <input className="input" value={city} onChange={(e) => setCity(e.target.value)} maxLength={60} />
                 </label>
               </div>
@@ -219,7 +220,7 @@ export function PehlaKadam({ loggedIn, remix }: { loggedIn: boolean; remix: { ha
 
           {step === 3 && (
             <div className="max-w-2xl">
-              <h2 className="mast t-mast">Kab khule ho?</h2>
+              <h1 className="mast t-mast">When are you open?</h1>
               <div className="mt-3 flex flex-wrap gap-2">
                 {(["day", "evening", "appointment"] as const).map((p) => (
                   <button
@@ -251,7 +252,7 @@ export function PehlaKadam({ loggedIn, remix }: { loggedIn: boolean; remix: { ha
                                 checked={!!r}
                                 onChange={(e) => setRules(e.target.checked ? [...rules, { weekday: w, opens: "10:00", closes: "19:00" }] : rules.filter((x) => x.weekday !== w))}
                               />
-                              <span className="mono">{WEEKDAYS_SHORT[w]}</span>
+                              <span className="font-semibold">{WEEKDAYS_SHORT[w]}</span>
                             </label>
                           </td>
                           <td>{r && <input aria-label={`${WEEKDAYS_SHORT[w]} opens`} type="time" className="input" value={r.opens} onChange={(e) => setRules(rules.map((x) => (x.weekday === w ? { ...x, opens: e.target.value } : x)))} />}</td>
@@ -263,7 +264,7 @@ export function PehlaKadam({ loggedIn, remix }: { loggedIn: boolean; remix: { ha
                 </table>
               )}
               <label className="mt-4 block text-sm">
-                <span className="mono block text-xs uppercase">Timezone</span>
+                <span className="block font-semibold">Time zone</span>
                 <select className="input max-w-xs" value={tz} onChange={(e) => setTz(e.target.value)}>
                   {[...new Set([tz, ...TZS])].map((z) => (
                     <option key={z}>{z}</option>
@@ -271,11 +272,11 @@ export function PehlaKadam({ loggedIn, remix }: { loggedIn: boolean; remix: { ha
                 </select>
               </label>
               <details className="mt-5 rounded-md border-2 border-dashed border-[var(--line)] p-3">
-                <summary className="cursor-pointer font-semibold">Quick fill: Linktree se links lao (optional)</summary>
+                <summary className="cursor-pointer font-semibold">Add your links from Linktree (optional)</summary>
                 <div className="mt-2 flex flex-wrap gap-2">
-                  <input className="input max-w-sm" placeholder="https://linktr.ee/…" value={lt} onChange={(e) => setLt(e.target.value)} />
+                  <input className="input max-w-sm" aria-label="Your Linktree address" placeholder="https://linktr.ee/…" value={lt} onChange={(e) => setLt(e.target.value)} />
                   <button type="button" className="btn" onClick={importLinks} disabled={!lt.startsWith("https://")}>
-                    Links lao
+                    Add links
                   </button>
                 </div>
                 {ltMsg && <p className="mt-1 text-sm">{ltMsg}</p>}
@@ -292,31 +293,31 @@ export function PehlaKadam({ loggedIn, remix }: { loggedIn: boolean; remix: { ha
 
           {step === 4 && (
             <div>
-              <h2 className="mast t-mast">Apni galli chuno</h2>
-              <p className="text-[var(--muted)]">Teen galliyan, ek hi dukaan. Pasand nahi? Phir se phenko.</p>
+              <h1 className="mast t-mast">Choose a design</h1>
+              <p className="text-[var(--muted)]">Three drawings for your website. You can change it later.</p>
               <div className="mt-4 grid grid-cols-3 gap-2 sm:gap-4">
                 {seeds.map((s, i) => {
                   const dd = dna(s, pins);
                   return (
                     <button key={s + "-" + i} type="button" aria-pressed={pick === i} onClick={() => setPick(i)} className="rounded-md border-2 border-[var(--soot)] p-1 transition-transform active:scale-[.97]" style={{ ...(triadVars(dd.palette) as React.CSSProperties), outline: pick === i ? "4px solid var(--marigold)" : undefined, outlineOffset: 2 }}>
                       <Facade scene="gate" ctx={{ dna: dd, name: shownName, hi: nameHi || undefined, seed: s }} />
-                      <span className="mono mt-1 block text-xs">Galli {i + 1}</span>
+                      <span className="mt-1 block text-sm font-semibold">Design {i + 1}</span>
                     </button>
                   );
                 })}
               </div>
               <button type="button" className="btn mt-3" onClick={() => setSeeds([newSeed(), newSeed(), newSeed()])}>
-                Dice: phir se (3 nayi)
+                Show 3 new designs
               </button>
               {!loggedIn && (
                 <div className="chit mt-6 max-w-md px-5 pb-5 pt-6 text-[#1e1b18]">
-                  <p className="sign text-xl">Galli ko apne naam karo</p>
+                  <p className="text-xl font-semibold">Save your website to an account</p>
                   <div className="mt-2 flex gap-2">
                     <button type="button" className="btn" aria-pressed={acct.mode === "signup"} onClick={() => setAcct({ ...acct, mode: "signup" })}>
-                      Naya account
+                      New account
                     </button>
                     <button type="button" className="btn" aria-pressed={acct.mode === "login"} onClick={() => setAcct({ ...acct, mode: "login" })}>
-                      Pehle se hai
+                      I have an account
                     </button>
                   </div>
                   <label className="lbl" htmlFor="pk-email">
@@ -324,7 +325,7 @@ export function PehlaKadam({ loggedIn, remix }: { loggedIn: boolean; remix: { ha
                   </label>
                   <input id="pk-email" type="email" className="field" value={acct.email} onChange={(e) => setAcct({ ...acct, email: e.target.value })} autoComplete="email" />
                   <label className="lbl" htmlFor="pk-pw">
-                    Password (8+)
+                    Password (at least 8 characters)
                   </label>
                   <input id="pk-pw" type="password" className="field" value={acct.password} onChange={(e) => setAcct({ ...acct, password: e.target.value })} autoComplete={acct.mode === "signup" ? "new-password" : "current-password"} />
                 </div>
@@ -340,30 +341,30 @@ export function PehlaKadam({ loggedIn, remix }: { loggedIn: boolean; remix: { ha
         <div className="mt-6 flex gap-2">
           {step > 1 && (
             <button type="button" className="btn" onClick={() => setStep((s) => s - 1)}>
-              ← Peeche
+              Back
             </button>
           )}
           {step < 4 ? (
             <button type="button" className="cta" onClick={next}>
-              Aage →
+              Next
             </button>
           ) : (
             <button type="button" className="cta" onClick={finish} disabled={busy}>
-              {busy ? "Galli ban rahi hai…" : "Banao"}
+              {busy ? "Creating your website…" : "Create my website"}
             </button>
           )}
         </div>
       </section>
 
       {/* the lane builds itself behind the steps */}
-      <aside className="order-1 lg:order-2 lg:sticky lg:top-6 lg:self-start" aria-label="Live preview">
-        <div className="mx-auto max-w-[280px] lg:max-w-none">
-          <Facade scene="gate" ctx={{ dna: d, name: shownName, hi: nameHi || undefined, seed }} label={`Preview of ${shownName}`} />
-          <p className="mono mt-2 text-center text-xs text-[var(--muted)]">
-            {handle ? `apnigalli.vercel.app/w/${handle}` : "aapki galli yahan banegi"}
-            {trade ? ` · ${TRADES[trade].scenes.length + 1} makaan` : ""}
-          </p>
+      <aside className="lg:sticky lg:top-6 lg:self-start" aria-label="Preview">
+        <div className="mx-auto max-w-[220px] lg:max-w-none" aria-hidden="true">
+          <Facade scene="gate" ctx={{ dna: d, name: shownName, hi: nameHi || undefined, seed }} />
         </div>
+        <p className="mt-2 break-all text-center text-sm text-[var(--muted)]">
+          {handle ? `${host}/w/${handle}` : "Your website address shows here"}
+          {trade ? ` · ${TRADES[trade].scenes.length + 1} pages` : ""}
+        </p>
       </aside>
     </div>
   );

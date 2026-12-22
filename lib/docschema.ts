@@ -54,7 +54,7 @@ export const LaneDocSchema = z.object({
   postbox: z.object({ pitch: t(300) }),
   rooftop: z.object({ note: t(300) }),
   counter: z.object({ pitch: t(300) }),
-  menu: z.object({ pitch: t(300), pickupNote: t(160) }),
+  menu: z.object({ pitch: t(300), pickupNote: t(160), cutoff: z.object({ daysBefore: z.number().int().min(0).max(7), at: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/) }).optional() }),
   notice: z.object({ pitch: t(300) }),
   placeholders: z.array(t(60)).max(60),
   showRemixes: z.boolean().optional(),

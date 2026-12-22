@@ -1,14 +1,13 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { loadPublicLane } from "@/lib/lane";
-import { computeStatus, hoursSummary } from "@/lib/status";
-import { SCENE_META } from "@/lib/doc";
+import { computeStatus, hoursSummary, schemaOpeningHours } from "@/lib/status";
+import { sceneInfo } from "@/lib/doc";
 import { TRADES } from "@/lib/trades";
-import { Shutter } from "@/components/lane/Shutter";
 import { ChitForm } from "@/components/lane/ChitForm";
-import { LiveText, SceneRoot, WalkLink } from "@/components/lane/client";
+import { LiveText, SceneRoot, StatusPill, WalkLink } from "@/components/lane/client";
 import { CtaBeacon } from "@/components/lane/bits";
-import { Door, FacadeFor, SignSvg, ToranSvg, coverLine } from "@/components/lane/server";
+import { Door, FacadeFor } from "@/components/lane/server";
 import { safeJsonLd } from "@/lib/jsonld";
 import { baseUrl } from "@/lib/visitor";
 
@@ -35,115 +34,114 @@ export default async function Gate({ params }: { params: Promise<{ handle: strin
   const lane = await loadPublicLane(handle);
   if (!lane) notFound();
   const doc = lane.doc;
+  const modes = { counterMode: doc.counterMode, menuMode: doc.menuMode, trade: lane.trade };
   const st = computeStatus({ tz: lane.tz, hours: lane.hours, closures: lane.closures }, new Date());
   const allowFile = ["mehendi", "designer", "photo"].includes(lane.trade);
   const booking = doc.scenes.includes("counter") && lane.services.length > 0 && doc.counterMode === "booking";
   const ordering = doc.scenes.includes("menu") && lane.menu.length > 0;
+  const asksDate = doc.chitFields.some((f) => f.type === "date");
   const primary = booking
-    ? { href: `/w/${handle}/counter`, label: "Slot pakka karo", scene: "counter" }
+    ? { href: `/w/${handle}/counter`, label: sceneInfo("counter", modes).action, scene: "counter" }
     : ordering
-      ? { href: `/w/${handle}/menu`, label: doc.menuMode === "menu" ? "Order likho" : "Piece reserve karo", scene: "menu" }
+      ? { href: `/w/${handle}/menu`, label: sceneInfo("menu", modes).action, scene: "menu" }
       : doc.scenes.includes("counter")
-        ? { href: `/w/${handle}/counter`, label: "Chit bhejo", scene: "counter" }
-        : { href: "#chit", label: "Chit bhejo", scene: "gate" };
+        ? { href: `/w/${handle}/counter`, label: asksDate ? "Ask about your date" : "Ask a question", scene: "counter" }
+        : { href: "#ask", label: "Ask a question", scene: "gate" };
+  // the second button: the question form below, unless the first button already asks a question
+  const other = doc.scenes.find((s) => s !== primary.scene && s !== "counter" && s !== "menu");
+  const secondary = primary.label.startsWith("Ask") ? (other ? { href: `/w/${handle}/${other}`, label: sceneInfo(other, modes).action } : null) : { href: "#ask", label: "Ask a question" };
+  const stillCan = booking ? "You can still book." : ordering ? "You can still order." : "You can still send a question.";
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "LocalBusiness",
     name: doc.name,
     description: doc.tagline,
     address: doc.contact.address,
-    openingHours: hoursSummary(lane.hours),
+    openingHours: schemaOpeningHours(lane.hours),
     url: `${baseUrl()}/w/${handle}`,
   };
 
   return (
-    <>
-      <Shutter
-        name={doc.name}
-        sign={<SignSvg lane={lane} />}
-        toran={<ToranSvg lane={lane} />}
-        initialLine={st.line}
-        initialOpen={st.open}
-        asof={new Date().toISOString()}
-        chit={<ChitForm handle={handle} scene="gate" fields={doc.chitFields} allowFile={allowFile} title="Chit likho" compact />}
-      />
     <SceneRoot scene="gate">
       <noscript>
         <meta httpEquiv="refresh" content={`0;url=/w/${handle}/plain`} />
       </noscript>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }} />
 
-      <section className="gate-hero mx-auto grid max-w-6xl gap-6 px-4 pt-5 md:grid-cols-[minmax(0,300px)_minmax(0,1fr)] md:gap-8 lg:grid-cols-[minmax(0,460px)_minmax(0,1fr)] lg:gap-12 lg:pt-10">
-        <div className="gate-hero-art relative mx-auto w-full max-w-[460px] md:self-start lg:sticky lg:top-20">
-          <FacadeFor lane={lane} scene="gate" label={`${doc.name}: the gate of the lane`} />
-        </div>
-        <div className="gate-hero-copy flex min-w-0 flex-col justify-center">
-          <p className="mono uppercase text-[var(--muted)]">
+      <section className="gate-hero mx-auto grid max-w-6xl gap-8 px-4 pt-6 md:grid-cols-[minmax(0,1fr)_minmax(0,340px)] md:items-center lg:grid-cols-[minmax(0,1fr)_minmax(0,420px)] lg:pt-10">
+        <div className="min-w-0">
+          <p className="text-sm text-[var(--muted)]">
             {doc.city ? `${doc.city} · ` : ""}
             {TRADES[lane.trade]?.label ?? lane.trade}
           </p>
-          <h1 className="mast t-mast mt-2 outline-none">
-            {doc.name}
-            {doc.nameHi && <span className="sign mt-1 block text-[0.55em] text-[var(--lane-a)]">{doc.nameHi}</span>}
-          </h1>
-          <p className="mt-4 max-w-prose text-lg">{doc.tagline}</p>
-          <p className="mt-5 inline-flex w-fit items-center gap-2 rounded-md border-2 border-[var(--soot)] px-3 py-2" style={{ background: st.open ? "color-mix(in srgb, var(--mint-enamel) 45%, var(--chalk))" : "color-mix(in srgb, var(--haldi) 30%, var(--chalk))" }}>
-            <svg viewBox="0 0 20 30" className="h-6 w-4" aria-hidden="true">
-              <path d="M3 6h14l-2 4H5z" fill="#2a2420" />
-              <rect x="4" y="10" width="12" height="16" rx="3" style={{ fill: st.open ? "var(--haldi)" : "#7d776c" }} stroke="#2a2420" strokeWidth="1.4" />
-            </svg>
-            <LiveText kind="line" fallback={st.line} className="sign text-lg" />
-          </p>
-          <p className="mono mt-2 text-[var(--muted)]">{hoursSummary(lane.hours)}</p>
+          <h1 className="mast t-mast mt-1">{doc.name}</h1>
+          {doc.nameHi && (
+            <p lang="hi" className="deva mt-1 text-xl text-[var(--lane-a-ink)]">
+              {doc.nameHi}
+            </p>
+          )}
+          <p className="mt-3 max-w-prose text-lg">{doc.tagline}</p>
+          <StatusPill fallback={{ open: st.open, line: st.line, reason: st.reason }} stillCan={stillCan} />
+          <p className="mt-2 text-sm text-[var(--muted)]">{hoursSummary(lane.hours)}</p>
           <div className="mt-6 flex flex-wrap gap-3">
             {primary.href.startsWith("#") ? (
               <a href={primary.href} className="cta">
-                {primary.label} →
+                {primary.label}
               </a>
             ) : (
               <CtaBeacon scene="gate" href={primary.href} className="cta">
-                {primary.label} →
+                {primary.label}
               </CtaBeacon>
             )}
-            <WalkLink href={`/w/${handle}/map`} className="cta cta-ghost">
-              Poori galli
-            </WalkLink>
+            {secondary &&
+              (secondary.href.startsWith("#") ? (
+                <a href={secondary.href} className="cta cta-ghost">
+                  {secondary.label}
+                </a>
+              ) : (
+                <WalkLink href={secondary.href} className="cta cta-ghost">
+                  {secondary.label}
+                </WalkLink>
+              ))}
           </div>
+        </div>
+        <div className="gate-hero-art art-frame mx-auto w-full max-w-[300px] md:max-w-none" aria-hidden="true">
+          <FacadeFor lane={lane} scene="gate" />
         </div>
       </section>
 
-      <section className="mx-auto mt-14 max-w-6xl px-4" aria-labelledby="aage">
-        <h2 id="aage" className="sign text-3xl">
-          Galli mein aage
+      <section className="mx-auto mt-14 max-w-6xl px-4" aria-labelledby="pages-h">
+        <h2 id="pages-h" className="sign text-3xl">
+          What you can do here
         </h2>
-        <p className="text-[var(--muted)]">Har makaan ek kaam karta hai. Darwaze pe tap karo.</p>
-        <ul className="no-scrollbar -mx-4 mt-4 flex snap-x gap-4 overflow-x-auto px-4 pb-4" data-noswipe>
-          {doc.scenes.map((s, i) => (
-            <li key={s} className="w-40 shrink-0 snap-start sm:w-48" style={{ marginTop: (i % 3) * 14 }}>
-              <WalkLink href={`/w/${handle}/${s}`} className="group block rounded-md border-2 border-[var(--soot)] bg-[var(--paper)] p-2 transition-transform hover:-translate-y-1" label={`${SCENE_META[s].name}: ${SCENE_META[s].verb}`}>
-                <div className="aspect-[3/4] overflow-hidden rounded-sm" data-door>
-                  <Door scene={s} label={SCENE_META[s].hi} />
-                </div>
-                <p className="mt-2 font-semibold leading-tight">{SCENE_META[s].name}</p>
-                <p className="mono text-[0.75rem] text-[var(--muted)]">
-                  {s === "counter" && booking ? <LiveText kind="free" fallback={coverLine(lane, s)} /> : coverLine(lane, s)}
-                </p>
-              </WalkLink>
-            </li>
-          ))}
+        <ul className="mt-5 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+          {doc.scenes.map((s) => {
+            const info = sceneInfo(s, modes);
+            return (
+              <li key={s} className="min-w-0">
+                <WalkLink href={`/w/${handle}/${s}`} className="page-card group flex h-full flex-col overflow-hidden rounded-md border-2 border-[var(--soot)] bg-[var(--paper)] text-[#1e1b18]">
+                  <span className="page-card-art block aspect-[4/3] overflow-hidden border-b-2 border-[var(--soot)]" aria-hidden="true">
+                    <Door scene={s} label={info.hi} />
+                  </span>
+                  <span className="flex flex-1 flex-col gap-1 p-3">
+                    <span className="text-lg font-semibold leading-tight">{info.title}</span>
+                    <span className="text-sm leading-snug text-[#4a4038]">{info.blurb}</span>
+                    {s === "counter" && booking && <LiveText kind="free" fallback="" className="text-sm font-semibold leading-snug text-[#1e1b18]" />}
+                  </span>
+                </WalkLink>
+              </li>
+            );
+          })}
         </ul>
       </section>
 
-      <section id="chit" className="mx-auto mt-10 grid max-w-6xl gap-6 px-4 md:grid-cols-[1fr_1.2fr] md:items-start">
+      <section id="ask" className="mx-auto mt-14 grid max-w-6xl scroll-mt-24 gap-6 px-4 md:grid-cols-[1fr_1.2fr] md:items-start">
         <div>
-          <h2 className="sign text-3xl">Seedha chit bhejo</h2>
-          <p className="mt-2 max-w-prose text-[var(--muted)]">
-            Sawal, order, ya date poochni ho: chit likho. {doc.name} ke Galla mein seedha jaati hai, aur aapko ek link milta hai jahan jawab dikhega.
-          </p>
+          <h2 className="sign text-3xl">Ask a question</h2>
+          <p className="mt-2 max-w-prose text-[var(--muted)]">Your message goes straight to {doc.name}. You get a link to a page where their reply will appear.</p>
         </div>
         <ChitForm handle={handle} scene="gate" fields={doc.chitFields} allowFile={allowFile} />
       </section>
     </SceneRoot>
-    </>
   );
 }

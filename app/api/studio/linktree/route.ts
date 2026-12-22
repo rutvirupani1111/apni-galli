@@ -32,17 +32,17 @@ function privateIp(ip: string): boolean {
 
 /** The host must be on the list and every address it resolves to must be public, checked before each hop. */
 async function checkHost(u: URL) {
-  if (u.protocol !== "https:" || (u.port && u.port !== "443") || u.username || u.password) throw new HttpError(400, "bad_url", "Sirf https link-in-bio page");
+  if (u.protocol !== "https:" || (u.port && u.port !== "443") || u.username || u.password) throw new HttpError(400, "bad_url", "Please paste an https link to your link-in-bio page.");
   const h = u.hostname.toLowerCase().replace(/\.$/, "");
-  if (isIP(h) || !allowed(h)) throw new HttpError(400, "bad_host", "Linktree, bio.link, Beacons jaisa link-in-bio page do");
+  if (isIP(h) || !allowed(h)) throw new HttpError(400, "bad_host", "Please paste a link-in-bio page from Linktree, bio.link or Beacons.");
   const addrs: { address: string }[] = await lookup(h, { all: true, verbatim: true }).catch(() => []);
-  if (!addrs.length || addrs.some((a) => privateIp(a.address))) throw new HttpError(400, "bad_host", "Yeh page nahi khul sakta");
+  if (!addrs.length || addrs.some((a) => privateIp(a.address))) throw new HttpError(400, "bad_host", "That page cannot be opened.");
 }
 
 // Quick fill: fetch a Linktree-style page (5 s timeout, 1 MB cap, 3 redirects, each re-checked) and keep only its <a href> links.
 export const POST = route(async (req: Request) => {
   const { url } = await body(req, B);
-  if (!(await take(`lt:${await ipHash(clientIp(req))}`, 10, 600))) throw new HttpError(429, "rate", "Thoda ruko");
+  if (!(await take(`lt:${await ipHash(clientIp(req))}`, 10, 600))) throw new HttpError(429, "rate", "Please wait a minute and try again.");
   let u = new URL(url);
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), 5000);
@@ -54,11 +54,11 @@ export const POST = route(async (req: Request) => {
       r = await fetch(u, { signal: ctrl.signal, redirect: "manual", headers: { "User-Agent": "ApniGalli-LinkImport/1.0" } });
       const loc = r.status >= 300 && r.status < 400 ? r.headers.get("location") : null;
       if (!loc) break;
-      if (hop === 3) throw new HttpError(400, "redirects", "Bahut saare redirects");
+      if (hop === 3) throw new HttpError(400, "redirects", "That link redirects too many times.");
       u = new URL(loc, u);
       r = null;
     }
-    if (!r || !r.ok) throw new HttpError(400, "fetch", "Page nahi khula");
+    if (!r || !r.ok) throw new HttpError(400, "fetch", "That page did not open.");
     const reader = r.body?.getReader();
     let size = 0;
     const dec = new TextDecoder();
@@ -71,7 +71,7 @@ export const POST = route(async (req: Request) => {
     }
   } catch (e) {
     if (e instanceof HttpError) throw e;
-    throw new HttpError(400, "fetch", "Page nahi khula (5 second)");
+    throw new HttpError(400, "fetch", "That page took too long to open.");
   } finally {
     clearTimeout(t);
   }

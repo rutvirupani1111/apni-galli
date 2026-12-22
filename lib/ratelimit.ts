@@ -43,10 +43,10 @@ export function visitorGate(req: Request, lane: GateLane, route: string): Gate {
   return async (q, sh) => {
     const per = lane.is_demo ? 10 : 5;
     const ih = await ipHash(clientIp(req));
-    if (!(await take(`v:${ih}:${lane.id}:${route}`, per, 600, q))) throw new HttpError(429, "rate", "Aapne abhi kaafi baar bheja hai. 10 minute baad dobara try karo.");
-    if (sh && !(await take(`s:${sh}:${lane.id}:${route}`, per, 600, q))) throw new HttpError(429, "rate", "Is contact se abhi kaafi baar bheja gaya hai. 10 minute baad dobara try karo.");
+    if (!(await take(`v:${ih}:${lane.id}:${route}`, per, 600, q))) throw new HttpError(429, "rate", "You have sent a lot in a short time. Please wait 10 minutes and try again.");
+    if (sh && !(await take(`s:${sh}:${lane.id}:${route}`, per, 600, q))) throw new HttpError(429, "rate", "A lot has been sent from this contact in a short time. Please wait 10 minutes and try again.");
     if (!lane.is_demo && !(await take(`lane:${lane.id}:${route}`, LANE_CAP, 3600, q)))
-      throw new HttpError(429, "lane_busy", "Is dukaan pe abhi bahut log ek saath likh rahe hain. Thodi der mein dobara try karo, ya seedha WhatsApp karo.");
+      throw new HttpError(429, "lane_busy", "This shop is getting a lot of messages right now. Please try again in a little while, or contact them on WhatsApp.");
   };
 }
 
@@ -67,8 +67,8 @@ export async function laneBusyAlert(e: unknown, laneId: string, route: string) {
       ownerId: o[0].owner_id,
       to: o[0].email,
       kind: "owner-alert",
-      subject: `${o[0].name}: bahut saari ${route} requests, kuch visitors ko ruko kaha gaya`,
-      text: `In the last hour ${o[0].name} received more than ${LANE_CAP} ${route} requests, so new visitors are being asked to try again shortly. If this is a real rush, nothing is lost: the ones that went through are in your Galla. If it looks like spam, block the sender from the Galla.`,
+      subject: `${o[0].name}: a rush of ${route} requests, some visitors were asked to wait`,
+      text: `In the last hour ${o[0].name} received more than ${LANE_CAP} ${route} requests, so new visitors are being asked to try again shortly. If this is a real rush, nothing is lost: the ones that went through are in your inbox. If it looks like spam, block the sender from the inbox.`,
     });
   }).catch(() => {});
 }

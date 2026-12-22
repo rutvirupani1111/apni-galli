@@ -2,8 +2,9 @@
 // Every form is a server action (works without JavaScript), runs as the owner under RLS, and revalidates
 // the public lane so visitors see the change.
 import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
 import { ownLane } from "@/lib/auth";
-import { withOwner, type Q } from "@/lib/db";
+import { pgCode, withOwner, type Q } from "@/lib/db";
 import type { LaneDoc } from "@/lib/doc";
 import { revalidateLane, safeUrl, type MenuRow, type NoteRow, type ServiceRow } from "@/lib/lane";
 import { rupees, UPI_RE } from "@/lib/money";
@@ -35,14 +36,22 @@ async function run(laneId: string, fn: (q: Q, ownerId: string) => Promise<string
     });
     revalidateLane(handle);
   } catch (e) {
-    msg = (e as Error).message.slice(0, 140);
+    // our own checks say what to fix; a database error never shows its internals
+    msg = pgCode(e) ? "Could not save. Please check the values and try again." : (e as Error).message.slice(0, 140);
   }
-  redirect(`/studio/${laneId}/settings?msg=${encodeURIComponent(msg)}#${anchor}`);
+  await flash(laneId, msg);
+  redirect(`/studio/${laneId}/settings#${anchor}`);
+}
+
+/** The result of a save, shown once on the next page. It travels in a short cookie, so a link cannot put its own words here. */
+async function flash(laneId: string, msg: string) {
+  (await cookies()).set("ag_flash", msg, { path: `/studio/${laneId}/settings`, maxAge: 20, httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production" });
 }
 
 export default async function Settings({ params, searchParams }: { params: Promise<{ laneId: string }>; searchParams: Promise<Record<string, string | undefined>> }) {
   const { laneId } = await params;
-  const sp = await searchParams;
+  await searchParams;
+  const flashed = (await cookies()).get("ag_flash")?.value;
   const own = await guard(laneId);
   const data = await withOwner(own.owner.id, async (q) => {
     const lane = (await q.query<{ handle: string; draft: LaneDoc; tz: string; listed: boolean; resource_id: string }>("select l.handle, l.draft, l.tz, l.listed, (select id from resources r where r.lane_id = l.id limit 1) as resource_id from lanes l where l.id = $1", [laneId]))[0];
@@ -81,9 +90,9 @@ export default async function Settings({ params, searchParams }: { params: Promi
       async (q, ownerId) => {
         const a = S(f, "from");
         const b = S(f, "to") || a;
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(a) || !/^\d{4}-\d{2}-\d{2}$/.test(b) || b < a) throw new Error("Dates sahi nahi");
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(a) || !/^\d{4}-\d{2}-\d{2}$/.test(b) || b < a) throw new Error("Please check the dates: the last day cannot be before the first.");
         await q.query("insert into closures (lane_id, owner_id, during, note) values ($1,$2, daterange($3::date, $4::date, '[]'), $5)", [laneId, ownerId, a, b, S(f, "note").slice(0, 80) || null]);
-        return "Chhutti lag gayi";
+        return "Closed days added";
       },
       "hours",
     );
@@ -124,7 +133,7 @@ export default async function Settings({ params, searchParams }: { params: Promi
       async (q, ownerId) => {
         const id = S(f, "id");
         const price = Math.round(Number(S(f, "price")) * 100);
-        if (!Number.isFinite(price) || price < 0) throw new Error("Price sahi nahi");
+        if (!Number.isFinite(price) || price < 0) throw new Error("Please enter a valid price.");
         const cap = S(f, "cap") === "" ? null : Math.min(10000, Math.max(0, N(f, "cap")));
         const name = JSON.stringify({ en: S(f, "name").slice(0, 60) || "Item", hi: S(f, "hi").slice(0, 60) || undefined });
         if (id) await q.query("update menu_items set name=$2, blurb=$3, price_paise=$4, daily_cap=$5, active=$6 where id=$1 and lane_id=$7", [id, name, S(f, "blurb").slice(0, 160), price, cap, !!f.get("active"), laneId]);
@@ -151,7 +160,7 @@ export default async function Settings({ params, searchParams }: { params: Promi
           S(f, "from") || null,
           S(f, "until") || null,
         ]);
-        return "Note lag gayi";
+        return "Link added";
       },
       "notes",
     );
@@ -173,7 +182,7 @@ export default async function Settings({ params, searchParams }: { params: Promi
           `update lanes set draft = jsonb_set(jsonb_set(jsonb_set(draft, '{contact}', (coalesce(draft->'contact', '{}'::jsonb) - array['whatsapp','phone','email','address','mapQuery']) || $2::jsonb), '{upi}', $3::jsonb), '{showRemixes}', to_jsonb($5::boolean)), listed = $4, draft_version = draft_version + 1 where id = $1`,
           [laneId, JSON.stringify(patch), JSON.stringify({ vpa: vpa || undefined, name: S(f, "upi_name").slice(0, 60) || undefined }), !!f.get("listed"), !!f.get("remixes")],
         );
-        return "Saved in draft. Edit tab se Publish karo to live hoga (listing turant).";
+        return "Saved in your draft. Publish from the Edit tab to make it live. The listing setting works at once.";
       },
       "contact",
     );
@@ -185,7 +194,7 @@ export default async function Settings({ params, searchParams }: { params: Promi
       async (q, ownerId) => {
         const subject = S(f, "subject").slice(0, 120);
         const body = S(f, "body").slice(0, 5000);
-        if (!subject || !body) throw new Error("Subject aur body likho");
+        if (!subject || !body) throw new Error("Please write a subject and a message.");
         const sentToday = (await q.query<{ n: number }>("select count(*)::int as n from postcard_sends where owner_id = $1 and sent_at > now() - interval '1 day'", [ownerId]))[0].n;
         const quota = Math.max(0, 100 - sentToday);
         const subs = await q.query<{ id: string; email: string }>("select id, email from subscribers where lane_id = $1 and status = 'confirmed' order by created_at", [laneId]);
@@ -200,7 +209,7 @@ export default async function Settings({ params, searchParams }: { params: Promi
           sent++;
         }
         await q.query("update postcards set status = $2, sent_count = $3 where id = $1", [pc[0].id, sent === subs.length ? "sent" : "queued", sent]);
-        return sent === subs.length ? `Postcard ${sent} logon ko gaya` : `${sent} ko gaya. Baaki ${subs.length - sent}: kal subah tak sab ko jayega (daily quota 100).`;
+        return sent === subs.length ? `Email sent to ${sent} ${sent === 1 ? "person" : "people"}.` : `Sent to ${sent}. The other ${subs.length - sent} go out by tomorrow morning (100 a day).`;
       },
       "postbox",
     );
@@ -208,7 +217,10 @@ export default async function Settings({ params, searchParams }: { params: Promi
   async function deleteLane(f: FormData) {
     "use server";
     const o = await guard(laneId);
-    if (S(f, "confirm") !== lane.handle) redirect(`/studio/${laneId}/settings?msg=${encodeURIComponent("Handle type karo delete ke liye")}#danger`);
+    if (S(f, "confirm") !== lane.handle) {
+      await flash(laneId, "Type your website address to confirm the delete.");
+      redirect(`/studio/${laneId}/settings#danger`);
+    }
     const h = await withOwner(o.owner.id, async (q) => (await q.query<{ handle: string }>("delete from lanes where id = $1 returning handle", [laneId]))[0]?.handle);
     if (h) revalidateLane(h);
     redirect("/studio");
@@ -218,14 +230,14 @@ export default async function Settings({ params, searchParams }: { params: Promi
   return (
     <div className="space-y-8">
       <h1 className="mast text-4xl">Settings</h1>
-      {sp.msg && (
+      {flashed && (
         <p role="status" className="rounded-md border-2 border-[var(--soot)] bg-[var(--haldi)] px-3 py-2 text-[#1e1b18]">
-          {sp.msg}
+          {flashed}
         </p>
       )}
 
       <section id="hours" className={card}>
-        <h2 className="sign text-2xl">Hours ({lane.tz})</h2>
+        <h2 className="sign text-2xl">Opening hours ({lane.tz.replace("Asia/Kolkata", "India time")})</h2>
         <form action={saveHours} className="mt-2">
           <table className="w-full max-w-lg">
             <tbody>
@@ -250,7 +262,7 @@ export default async function Settings({ params, searchParams }: { params: Promi
             </tbody>
           </table>
           <p className="mt-1 text-xs text-[var(--muted)]">Closing before opening means overnight (e.g. 18:00 to 02:00). No days ticked = by appointment.</p>
-          <button className="cta mt-3">Hours save karo</button>
+          <button className="cta mt-3">Save hours</button>
         </form>
         <h3 className="sign mt-5 text-xl">Chhutti (closures)</h3>
         <ul className="mt-1 space-y-1">
@@ -277,12 +289,12 @@ export default async function Settings({ params, searchParams }: { params: Promi
           <label className="text-sm">
             Note <input name="note" className="input" placeholder="Diwali" maxLength={80} />
           </label>
-          <button className="btn">Chhutti lagao</button>
+          <button className="btn">Add closed days</button>
         </form>
       </section>
 
       <section id="services" className={card}>
-        <h2 className="sign text-2xl">Services (Chai Counter)</h2>
+        <h2 className="sign text-2xl">Services you take bookings for</h2>
         <p className="text-sm text-[var(--muted)]">Bookings can never clash: the database refuses two bookings on one seat at the same time.</p>
         <div className="mt-3 space-y-3">
           {[...data.services, null].map((s, i) => (
@@ -327,7 +339,7 @@ export default async function Settings({ params, searchParams }: { params: Promi
       </section>
 
       <section id="menu" className={card}>
-        <h2 className="sign text-2xl">Menu Board</h2>
+        <h2 className="sign text-2xl">Items to order</h2>
         <p className="text-sm text-[var(--muted)]">Daily cap is per pickup day. Empty cap means no limit.</p>
         <div className="mt-3 space-y-3">
           {[...data.menu, null].map((m, i) => (
@@ -361,7 +373,7 @@ export default async function Settings({ params, searchParams }: { params: Promi
       </section>
 
       <section id="notes" className={card}>
-        <h2 className="sign text-2xl">Noticeboard links</h2>
+        <h2 className="sign text-2xl">Links page</h2>
         <ul className="mt-2 space-y-1">
           {data.notes.map((n) => (
             <li key={n.id} className="flex flex-wrap items-center gap-2">
@@ -402,7 +414,7 @@ export default async function Settings({ params, searchParams }: { params: Promi
             Phone <input name="phone" defaultValue={lane.draft.contact.phone ?? ""} className="input" />
           </label>
           <label className="text-sm">
-            Email (shown on Rooftop) <input name="email" type="email" defaultValue={lane.draft.contact.email ?? ""} className="input" />
+            Email (shown on your Contact page) <input name="email" type="email" defaultValue={lane.draft.contact.email ?? ""} className="input" />
           </label>
           <label className="text-sm">
             Address <input name="address" defaultValue={lane.draft.contact.address ?? ""} className="input" />
@@ -411,24 +423,24 @@ export default async function Settings({ params, searchParams }: { params: Promi
             <label>
               Map search text <input name="map" defaultValue={lane.draft.contact.mapQuery ?? ""} className="input" placeholder="Paldi, Ahmedabad" />
             </label>
-            <p className="mono mt-1 text-xs">
-              {lane.draft.contact.mapPin ? `Dukaan ka pin laga hai: ${pinText(lane.draft.contact.mapPin)}. ` : "Dukaan ka pin nahi laga: visitors ko sirf mohalla dikhta hai. "}
+            <p className="mt-1 text-sm">
+              {lane.draft.contact.mapPin ? `Your location on the map: ${pinText(lane.draft.contact.mapPin)}. ` : "No map location yet: customers see only your area. "}
               <a className="underline" href={`/studio/${laneId}/edit`}>
-                {lane.draft.contact.mapPin ? "Edit mein Rooftop pe badlo" : "Edit mein Rooftop pe pin lagao"}
+                {lane.draft.contact.mapPin ? "Change it in Edit, on the Contact page" : "Add it in Edit, on the Contact page"}
               </a>
             </p>
           </div>
           <label className="text-sm">
-            UPI ID <input name="vpa" defaultValue={lane.draft.upi.vpa ?? ""} className="input" placeholder="naam@okbank" />
+            UPI ID <input name="vpa" defaultValue={lane.draft.upi.vpa ?? ""} className="input" placeholder="name@okbank" />
           </label>
           <label className="text-sm">
             UPI name <input name="upi_name" defaultValue={lane.draft.upi.name ?? ""} className="input" />
           </label>
           <label className="flex min-h-11 items-center gap-2 text-sm">
-            <input type="checkbox" name="listed" defaultChecked={lane.listed} className="size-5" /> List on the /galli cover wall
+            <input type="checkbox" name="listed" defaultChecked={lane.listed} className="size-5" /> Show my website on the Examples page
           </label>
           <label className="flex min-h-11 items-center gap-2 text-sm">
-            <input type="checkbox" name="remixes" defaultChecked={!!lane.draft.showRemixes} className="size-5" /> Show the real remix count
+            <input type="checkbox" name="remixes" defaultChecked={!!lane.draft.showRemixes} className="size-5" /> Show how many people copied my layout
           </label>
           <div className="sm:col-span-2">
             <button className="cta">Save</button>
@@ -437,13 +449,13 @@ export default async function Settings({ params, searchParams }: { params: Promi
       </section>
 
       <section id="postbox" className={card}>
-        <h2 className="sign text-2xl">Postcard bhejo</h2>
+        <h2 className="sign text-2xl">Send an email update</h2>
         <p className="text-sm">{data.subs} confirmed subscribers. Daily quota 100 per owner. Each email carries a one-click unsubscribe link and header.</p>
         <form action={sendPostcard} className="mt-2 grid max-w-xl gap-2">
           <input name="subject" className="input" placeholder="Subject" maxLength={120} required />
-          <textarea name="body" className="input" rows={5} placeholder="Is hafte stove pe kya hai…" required maxLength={5000} />
+          <textarea name="body" className="input" rows={5} placeholder="What is new this week…" required maxLength={5000} />
           <button className="cta w-fit" disabled={data.subs === 0}>
-            {data.subs === 0 ? "Abhi koi subscriber nahi" : `${data.subs} logon ko bhejo`}
+            {data.subs === 0 ? "No one has signed up yet" : `Send to ${data.subs} ${data.subs === 1 ? "person" : "people"}`}
           </button>
         </form>
         <ul className="mt-3 text-sm">
@@ -456,12 +468,12 @@ export default async function Settings({ params, searchParams }: { params: Promi
       </section>
 
       <section id="daak" className={card}>
-        <h2 className="sign text-2xl">Daak (email outbox)</h2>
+        <h2 className="sign text-2xl">Emails sent</h2>
         <p className="text-sm text-[var(--muted)]">
-          {process.env.RESEND_API_KEY ? "Emails go out through Resend." : "Email delivery is not switched on yet (no RESEND_API_KEY). Every email this lane would send is kept here, and nothing claims it was delivered."}
+          {process.env.RESEND_API_KEY ? "Emails go out through Resend." : "Email delivery is not switched on yet (no RESEND_API_KEY). Every email this website would send is kept here, and nothing claims it was delivered."}
         </p>
         <ul className="mt-2 divide-y divide-dashed divide-[var(--line)] text-sm">
-          {data.outbox.length === 0 && <li className="py-2 text-[var(--muted)]">Koi email nahi.</li>}
+          {data.outbox.length === 0 && <li className="py-2 text-[var(--muted)]">No emails yet.</li>}
           {data.outbox.map((o, i) => (
             <li key={i} className="flex flex-wrap gap-2 py-1.5">
               <span className="mono text-xs">{new Date(o.created_at).toLocaleString("en-IN")}</span>
@@ -481,10 +493,10 @@ export default async function Settings({ params, searchParams }: { params: Promi
         </a>
         <form action={deleteLane} className="mt-4 flex flex-wrap items-end gap-2">
           <label className="text-sm">
-            Delete this lane and all its visitor records. Type <span className="mono">{lane.handle}</span>
+            Delete this website and all its customer records. Type <span className="font-semibold">{lane.handle}</span>
             <input name="confirm" className="input" autoComplete="off" />
           </label>
-          <button className="btn !border-[var(--sindoor)] !text-[var(--sindoor)]">Delete lane</button>
+          <button className="btn !border-[var(--sindoor)] !text-[var(--sindoor-ink)]">Delete website</button>
         </form>
       </section>
     </div>

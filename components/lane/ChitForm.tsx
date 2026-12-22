@@ -139,7 +139,7 @@ export function ChitForm({ handle, scene, fields, prefill, allowFile, title, com
   if (phase === "sent") {
     return (
       <div ref={boxRef} className="rounded-md border-2 border-[var(--soot)] bg-[var(--paper)] p-4 text-[#1e1b18]" role="status" aria-live="polite" style={{ animation: "plane-land 330ms var(--spring-ui) both" }}>
-        <p className="sign text-2xl">Sent.</p>
+        <p className="text-2xl font-semibold">Sent</p>
         <p className="mt-1">
           Track it here:{" "}
           <a className="font-semibold underline decoration-2 underline-offset-4" href={`/c/${token}`}>
@@ -153,8 +153,8 @@ export function ChitForm({ handle, scene, fields, prefill, allowFile, title, com
 
   const fileTooBig = !!file && file.size > MAX_FILE;
   return (
-    <form onSubmit={submit} noValidate className={`chit hand-wrap px-4 pb-4 pt-5 sm:px-5 ${compact ? "" : "max-w-lg"}`} aria-label={title ?? "Ask a question"}>
-      {title && <p className="sign text-xl text-[#1e1b18]">{title}</p>}
+    <form onSubmit={submit} noValidate className={`ask-form rounded-md border-2 border-[#1e1b18] bg-[var(--paper)] px-4 pb-4 pt-3 text-[#1e1b18] sm:px-5 ${compact ? "" : "max-w-lg"}`} style={{ boxShadow: "var(--shadow-paper)" }} aria-label={title ?? "Ask a question"}>
+      {title && <h2 className="text-xl font-semibold text-[#1e1b18]">{title}</h2>}
       {about && <p className="text-sm font-semibold text-[#4a4038]">About: {about}</p>}
       {fields.map((f) => {
         const err = touched[f.key] ? errOf(f) : null;
@@ -170,11 +170,12 @@ export function ChitForm({ handle, scene, fields, prefill, allowFile, title, com
           return (
             <fieldset key={f.key} className="m-0 min-w-0 border-0 p-0">
               <legend className="lbl">{label}</legend>
-              <div className="mt-1 flex flex-wrap gap-2" role="radiogroup" aria-describedby={err ? errId : undefined}>
+              <div className="mt-1 flex flex-wrap gap-2" aria-describedby={err ? errId : undefined}>
                 {f.options?.map((o) => (
-                  <button key={o} type="button" role="radio" aria-checked={vals[f.key] === o} className="btn" style={vals[f.key] === o ? { background: "var(--lane-a)", color: "var(--on-lane-a)" } : { background: "transparent", color: "#1e1b18", borderColor: "#1e1b18" }} onClick={() => setVals({ ...vals, [f.key]: o })}>
-                    {o}
-                  </button>
+                  <label key={o} className="chip">
+                    <input type="radio" name={`${scene}-${f.key}`} className="sr-only" value={o} checked={vals[f.key] === o} onChange={() => setVals({ ...vals, [f.key]: o })} />
+                    <span>{o}</span>
+                  </label>
                 ))}
               </div>
               {err && (

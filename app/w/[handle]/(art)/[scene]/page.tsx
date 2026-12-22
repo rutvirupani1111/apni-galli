@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { loadPublicLane, type PublicLane } from "@/lib/lane";
 import { SCENES, type SceneSlug } from "@/lib/dna";
-import { SCENE_META } from "@/lib/doc";
+import { sceneInfo } from "@/lib/doc";
 import { CounterScene, LoftScene, MenuScene, NoticeScene, PostboxScene, RooftopScene, WindowScene } from "@/components/lane/scenes";
 
 export const revalidate = 300;
@@ -15,8 +15,8 @@ export async function generateMetadata({ params }: { params: Promise<{ handle: s
   const { handle, scene } = await params;
   const lane = await loadPublicLane(handle);
   if (!lane || !SCENES.includes(scene as SceneSlug)) return {};
-  const m = SCENE_META[scene as SceneSlug];
-  return { title: `${m.name}: ${lane.doc.name}`, description: `${m.verb}. ${lane.doc.tagline}`, openGraph: { images: [`/w/${handle}/og?scene=${scene}`] } };
+  const m = sceneInfo(scene as SceneSlug, { counterMode: lane.doc.counterMode, menuMode: lane.doc.menuMode, trade: lane.trade });
+  return { title: `${m.title}: ${lane.doc.name}`, description: lane.doc.tagline, alternates: { canonical: `/w/${handle}/${scene}` }, openGraph: { title: `${m.title}: ${lane.doc.name}`, description: lane.doc.tagline, images: [`/w/${handle}/og?scene=${scene}`] } };
 }
 
 function SceneSwitch({ lane, scene }: { lane: PublicLane; scene: SceneSlug }) {

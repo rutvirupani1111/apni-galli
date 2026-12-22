@@ -12,7 +12,7 @@ const Line = ({ w, className = "" }: { w: string; className?: string }) => (
 export function RowSkeleton({ stub, i = 0 }: { stub?: boolean; i?: number }) {
   return (
     <li className="relative" aria-hidden="true">
-      <div className={`chit relative flex gap-3 pb-3 pt-4 ${stub ? "stub px-6" : "px-4"}`}>
+      <div className={`relative flex gap-3 rounded-md border-2 border-[#1e1b18] bg-[var(--paper)] py-3 ${stub ? "px-4" : "px-4"}`}>
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-2">
             <span className="skel inline-block h-4 w-12" />
@@ -20,7 +20,7 @@ export function RowSkeleton({ stub, i = 0 }: { stub?: boolean; i?: number }) {
             &nbsp;
           </p>
           <Line w={`${55 + ((i * 23) % 30)}%`} className="mt-0.5 text-sm" />
-          <Line w="5.5rem" className="mono mt-1 text-[0.7rem]" />
+          <Line w="5.5rem" className="mt-1 text-xs" />
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1.5">
           <span className="skel inline-block h-[22px] w-14" style={{ transform: "rotate(-4deg)" }} />
@@ -41,17 +41,17 @@ export function RowsSkeleton({ n = 5 }: { n?: number }) {
   );
 }
 
-const TILE_LABELS = ["Aaj ki bookings", "Bina jawab chits", "Orders banane hain", "UPI mila (aaj)"];
+const TILE_LABELS = ["Today's bookings", "Unanswered questions", "Orders to make", "Paid today"];
 
 /** The whole desk while the server is still fetching it: Hisaab tiles, the filter rail, and rows. */
 export function GallaSkeleton() {
   return (
-    <div aria-busy="true" aria-label="Galla khul raha hai">
+    <div aria-busy="true" aria-label="Loading the inbox">
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-[repeat(4,1fr)_auto]">
         {TILE_LABELS.map((l) => (
           <div key={l} className="tin rounded-md px-3 py-2" style={{ boxShadow: "var(--shadow-paper-sm)" }}>
-            <span className="mono block text-[0.7rem] uppercase">{l}</span>
-            <span className="mast block text-3xl leading-none">
+            <span className="block text-sm font-semibold leading-tight">{l}</span>
+            <span className="mt-1 block text-3xl font-semibold leading-none">
               <span className="skel inline-block h-7 w-8 align-middle" />
               &nbsp;
             </span>

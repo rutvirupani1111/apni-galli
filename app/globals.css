@@ -4,6 +4,7 @@
   --chalk: #fff4e0;
   --soot: #1e1b18;
   --sindoor: #d7263d;
+  --sindoor-ink: #a8192c;
   --marigold: #f6a91b;
   --rani: #e5317a;
   --peacock: #0e7c7b;
@@ -12,18 +13,20 @@
   --brick: #7a3b1e;
   --haldi: #ffd23f;
   --tin: #c9c2b4;
-  --line: rgba(30, 27, 24, 0.18);
-  --muted: color-mix(in srgb, var(--soot) 66%, var(--chalk));
-  --paper: color-mix(in srgb, var(--chalk) 90%, var(--haldi));
+  --line: rgba(30, 27, 24, 0.22);
+  --muted: #5a5048;
+  --paper: #fffaf0;
   --plaster: color-mix(in srgb, var(--chalk) 82%, var(--marigold));
-  --shadow-paper: 4px 6px 0 color-mix(in srgb, var(--brick) 25%, transparent);
-  --shadow-paper-sm: 2px 3px 0 color-mix(in srgb, var(--brick) 25%, transparent);
+  --shadow-paper: 3px 4px 0 color-mix(in srgb, var(--brick) 22%, transparent);
+  --shadow-paper-sm: 2px 3px 0 color-mix(in srgb, var(--brick) 22%, transparent);
   --lane-a: var(--rani);
   --lane-b: var(--peacock);
   --lane-c: var(--marigold);
   --on-lane-a: var(--chalk);
   --on-lane-b: var(--chalk);
   --on-lane-c: var(--soot);
+  /* the lane colour dark enough to be text on the page background (AA) */
+  --lane-a-ink: color-mix(in srgb, var(--lane-a) 62%, #1e1b18);
   --sky-1: #ffd9a8;
   --sky-2: #ffefd2;
   --ease-toran: cubic-bezier(0.65, 0, 0.35, 1);
@@ -31,36 +34,12 @@
   --spring-ui: linear(0.001, 0.027, 0.078, 0.147, 0.239, 0.324, 0.408, 0.49, 0.568, 0.639, 0.714, 0.77, 0.819, 0.861, 0.896, 0.926, 0.95, 0.972, 0.987, 0.998, 1.007, 1.013, 1.017, 1.019, 1.02, 1.02, 1.019, 1.018, 1.017, 1.015, 1.013, 1.011, 1);
   --spring-soft: linear(0.001, 0.016, 0.047, 0.089, 0.14, 0.205, 0.264, 0.323, 0.383, 0.44, 0.495, 0.547, 0.596, 0.649, 0.69, 0.728, 0.762, 0.793, 0.821, 0.846, 0.868, 0.891, 0.907, 0.922, 0.935, 0.946, 0.956, 0.964, 0.971, 0.978, 0.983, 0.987, 1);
   --spring-stamp: linear(0.001, 0.073, 0.25, 0.461, 0.689, 0.928, 1.109, 1.244, 1.327, 1.361, 1.345, 1.295, 1.216, 1.134, 1.054, 0.976, 0.923, 0.888, 0.872, 0.873, 0.888, 0.912, 0.944, 0.973, 1, 1.023, 1.038, 1.045, 1.047, 1.042, 1.034, 1.024, 1.012, 1.003, 0.994, 0.988, 0.984, 0.983, 0.984, 0.987, 1);
-  --dur-ui: 330ms;
-  --dur-soft: 330ms;
+  /* two type families: Mukta for text (Latin and Devanagari), Rozha One for display. The old names point at them,
+     so the drawings that name a family still get one of the two. */
+  --f-sign: var(--f-mast);
+  --f-mono: var(--f-body);
+  --f-body-deva: var(--f-body);
   color-scheme: light;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --chalk: #17131c;
-    --soot: #f7ebd6;
-    --line: rgba(247, 235, 214, 0.16);
-    --shadow-paper: 4px 6px 0 rgba(0, 0, 0, 0.45);
-    --shadow-paper-sm: 2px 3px 0 rgba(0, 0, 0, 0.45);
-    --paper: #2a2230;
-    --plaster: #2d2433;
-    --sky-1: #1d1838;
-    --sky-2: #3a2a4a;
-    color-scheme: dark;
-  }
-}
-:root[data-theme="dark"] {
-  --chalk: #17131c;
-  --soot: #f7ebd6;
-  --line: rgba(247, 235, 214, 0.16);
-  --shadow-paper: 4px 6px 0 rgba(0, 0, 0, 0.45);
-  --shadow-paper-sm: 2px 3px 0 rgba(0, 0, 0, 0.45);
-  --paper: #2a2230;
-  --plaster: #2d2433;
-  --sky-1: #1d1838;
-  --sky-2: #3a2a4a;
-  color-scheme: dark;
 }
 
 @theme inline {
@@ -82,13 +61,38 @@
   --color-lane-b: var(--lane-b);
   --color-lane-c: var(--lane-c);
   --color-on-lane-a: var(--on-lane-a);
-  --font-sign: var(--f-sign), var(--f-body-deva), serif;
-  --font-mast: var(--f-mast), var(--f-body-deva), serif;
-  --font-body: var(--f-body), var(--f-body-deva), system-ui, sans-serif;
-  --font-mono: var(--f-mono), ui-monospace, monospace;
-  --font-deva: var(--f-body-deva), var(--f-body), sans-serif;
+  --font-sign: var(--f-mast), serif;
+  --font-mast: var(--f-mast), serif;
+  --font-body: var(--f-body), system-ui, sans-serif;
+  --font-mono: var(--f-body), system-ui, sans-serif;
+  --font-deva: var(--f-body), sans-serif;
 }
 
+/* one type scale: 12, 14, 16, 20, 28, 40 px. Tailwind's names map onto it. */
+@theme {
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1.35;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.45;
+  --text-base: 1rem;
+  --text-base--line-height: 1.55;
+  --text-lg: 1.25rem;
+  --text-lg--line-height: 1.45;
+  --text-xl: 1.25rem;
+  --text-xl--line-height: 1.35;
+  --text-2xl: 1.75rem;
+  --text-2xl--line-height: 1.2;
+  --text-3xl: 1.75rem;
+  --text-3xl--line-height: 1.2;
+  --text-4xl: 2.5rem;
+  --text-4xl--line-height: 1.1;
+  --text-5xl: 2.5rem;
+  --text-5xl--line-height: 1.1;
+  --text-6xl: 2.5rem;
+  --text-6xl--line-height: 1.1;
+}
+
+@layer base {
 * {
   box-sizing: border-box;
 }
@@ -111,58 +115,71 @@ body {
   color: #1e1b18;
 }
 :focus-visible {
-  outline: 3px solid var(--marigold);
+  outline: 3px solid var(--enamel-blue);
   outline-offset: 2px;
 }
 a {
   color: inherit;
 }
+h1,
+h2,
+.mast {
+  text-wrap: balance;
+}
+[lang="hi"],
+.deva {
+  font-family: var(--font-deva);
+  line-height: 1.5;
+}
 
+}
+
+@layer components {
 .sign {
   font-family: var(--font-sign);
   font-weight: 400;
-  letter-spacing: 0.01em;
 }
 .mast {
   font-family: var(--font-mast);
   font-weight: 400;
-  line-height: 1.02;
+  line-height: 1.08;
 }
 .mono {
-  font-family: var(--font-mono);
+  font-family: var(--font-body);
   font-size: 0.875rem;
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0.02em;
 }
-.t-sign {
-  font-size: clamp(2.4rem, 9vw, 5.5rem);
-  line-height: 0.95;
-}
+/* page headings: 28 px on phones, 40 px from tablets up */
 .t-mast {
-  font-size: clamp(2rem, 7vw, 4rem);
+  font-size: 1.75rem;
 }
-.hand {
-  font-variation-settings: "wdth" 75;
-  font-stretch: 75%;
-  transform: rotate(-0.5deg);
+.t-hero {
+  font-size: 2.5rem;
+  line-height: 1.08;
+}
+@media (min-width: 768px) {
+  .t-mast {
+    font-size: 2.5rem;
+  }
 }
 
-/* the primary action: a plain labelled button in DM Mono, hard paper shadow */
+/* the primary action: a plain labelled button with a hard paper shadow */
 .cta {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.6rem;
+  gap: 0.5rem;
   min-height: 48px;
-  padding: 0 1.2rem;
-  font-family: var(--font-mono);
-  font-weight: 500;
-  font-size: 0.9rem;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  background: var(--lane-a);
-  color: var(--on-lane-a);
-  border: 2px solid var(--soot);
+  padding: 0.5rem 1.15rem;
+  font-family: var(--font-body);
+  font-weight: 600;
+  font-size: 1rem;
+  line-height: 1.25;
+  text-align: center;
+  /* the shop colour, deepened so light text on it always passes WCAG AA */
+  background: color-mix(in srgb, var(--lane-a) 72%, #1e1b18);
+  color: #fff4e0;
+  border: 2px solid #1e1b18;
   border-radius: 6px;
   box-shadow: var(--shadow-paper);
   text-decoration: none;
@@ -171,23 +188,24 @@ a {
 }
 .cta:hover {
   transform: translate(-1px, -1px);
-  box-shadow: 5px 7px 0 color-mix(in srgb, var(--brick) 30%, transparent);
+  box-shadow: 4px 5px 0 color-mix(in srgb, var(--brick) 28%, transparent);
 }
 .cta:active {
-  transform: scale(0.97);
+  transform: scale(0.98);
   box-shadow: var(--shadow-paper-sm);
 }
 .cta[disabled] {
-  opacity: 0.55;
+  opacity: 0.6;
   cursor: not-allowed;
 }
 .cta-ghost {
-  background: transparent;
-  color: var(--soot);
+  background: var(--chalk);
+  color: #1e1b18;
 }
-.cta-quiet {
-  background: var(--paper);
-  color: var(--soot);
+/* the shop's name plate in the header and on Apni Galli's own pages: the same deepened colour */
+.name-plate {
+  background: color-mix(in srgb, var(--lane-a) 72%, #1e1b18);
+  color: #fff4e0;
 }
 .btn {
   display: inline-flex;
@@ -196,95 +214,99 @@ a {
   gap: 0.4rem;
   min-height: 44px;
   min-width: 44px;
-  padding: 0 0.85rem;
-  border: 1.5px solid var(--soot);
-  border-radius: 5px;
+  padding: 0.35rem 0.85rem;
+  border: 2px solid #1e1b18;
+  border-radius: 6px;
   background: var(--chalk);
-  color: var(--soot);
-  font-family: var(--font-mono);
-  font-size: 0.8rem;
-  letter-spacing: 0.04em;
+  color: #1e1b18;
+  font-family: var(--font-body);
+  font-weight: 600;
+  font-size: 1rem;
+  line-height: 1.25;
+  text-align: center;
   cursor: pointer;
   transition: transform 120ms ease-out;
   text-decoration: none;
 }
 .btn:active {
-  transform: scale(0.97);
+  transform: scale(0.98);
+}
+.btn[disabled] {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 .btn[aria-pressed="true"] {
-  background: var(--soot);
-  color: var(--chalk);
+  background: #1e1b18;
+  color: #fff4e0;
 }
 
-/* torn paper chit */
+/* a paper card (the old torn chit, now a plain card) */
 .chit {
   position: relative;
-  background-color: var(--paper);
-  background-image: repeating-linear-gradient(to bottom, transparent 0 31px, color-mix(in srgb, var(--enamel-blue) 22%, transparent) 31px 32px);
-  background-position: 0 14px;
+  background: var(--paper);
   color: #1e1b18;
+  border: 2px solid #1e1b18;
+  border-radius: 6px;
   box-shadow: var(--shadow-paper);
-  --tear: polygon(0 3px, 4% 0, 9% 4px, 13% 1px, 18% 3px, 22% 0, 27% 4px, 31% 1px, 36% 3px, 41% 0, 45% 4px, 50% 2px, 54% 0, 59% 3px, 63% 1px, 68% 4px, 72% 0, 77% 3px, 81% 1px, 86% 4px, 90% 0, 95% 3px, 100% 1px, 100% 100%, 0 100%);
-  clip-path: var(--tear);
-}
-:root[data-theme="dark"] .chit {
-  --paper: #f3e6c4;
 }
 .field {
   display: block;
   width: 100%;
   min-height: 44px;
-  padding: 0.55rem 0.7rem;
-  border: 0;
-  border-bottom: 2px solid color-mix(in srgb, #1e1b18 45%, transparent);
-  background: transparent;
+  margin-top: 0.25rem;
+  padding: 0.5rem 0.7rem;
+  border: 2px solid color-mix(in srgb, #1e1b18 55%, transparent);
+  border-radius: 6px;
+  background: #fff;
   color: #1e1b18;
   font: inherit;
-  font-size: 1.05rem;
-  font-variation-settings: "wdth" 75;
-  font-stretch: 75%;
+  font-size: 1rem;
 }
 .field:focus {
-  outline: none;
-  border-bottom-color: var(--lane-a);
-  background: color-mix(in srgb, var(--haldi) 25%, transparent);
+  border-color: #1e1b18;
+}
+.field:focus-visible {
+  outline: 3px solid var(--enamel-blue);
+  outline-offset: 2px;
+}
+.field[aria-invalid="true"] {
+  border-color: var(--sindoor-ink);
 }
 .lbl {
   display: block;
-  font-size: 0.82rem;
+  font-size: 0.875rem;
   font-weight: 600;
-  color: #4a4038;
-  margin-top: 0.6rem;
+  color: #3d342d;
+  margin-top: 0.85rem;
 }
 .err {
-  color: var(--sindoor);
-  font-size: 0.82rem;
+  color: var(--sindoor-ink);
+  font-size: 0.875rem;
+  font-weight: 600;
 }
 
 .input {
   display: block;
   width: 100%;
   min-height: 44px;
-  padding: 0.5rem 0.7rem;
-  border: 1.5px solid var(--soot);
-  border-radius: 5px;
-  background: var(--chalk);
-  color: var(--soot);
+  padding: 0.45rem 0.7rem;
+  border: 2px solid #1e1b18;
+  border-radius: 6px;
+  background: #fff;
+  color: #1e1b18;
   font: inherit;
+}
+.input:focus-visible {
+  outline: 3px solid var(--enamel-blue);
+  outline-offset: 2px;
 }
 
 /* tin plate */
 .tin {
   background-color: var(--tin);
-  background-image:
-    repeating-linear-gradient(90deg, rgba(255, 250, 240, 0.24) 0 1.5px, transparent 1.5px 7px, rgba(30, 27, 24, 0.1) 7px 8px, transparent 8px 12px),
-    linear-gradient(180deg, rgba(255, 250, 240, 0.32), transparent 42%, rgba(30, 27, 24, 0.12));
+  background-image: linear-gradient(180deg, rgba(255, 250, 240, 0.32), transparent 42%, rgba(30, 27, 24, 0.1));
   color: #1e1b18;
   border: 1.5px solid color-mix(in srgb, var(--tin) 40%, #1e1b18);
-}
-
-.paper-shadow {
-  box-shadow: var(--shadow-paper);
 }
 
 /* stamps */
@@ -294,29 +316,28 @@ a {
   border: 3px double currentColor;
   padding: 0.1em 0.5em;
   border-radius: 6px;
-  transform: rotate(-8deg);
-  color: var(--sindoor);
-  mix-blend-mode: multiply;
+  transform: rotate(-6deg);
+  color: var(--sindoor-ink);
   letter-spacing: 0.04em;
 }
 .stamp-in {
-  animation: stamp-in 620ms var(--spring-stamp) both;
+  animation: stamp-in 520ms var(--spring-stamp) both;
 }
 @keyframes stamp-in {
   from {
-    transform: rotate(-8deg) scale(2.2);
+    transform: rotate(-6deg) scale(1.8);
     opacity: 0;
   }
   20% {
     opacity: 1;
   }
   to {
-    transform: rotate(-8deg) scale(1);
+    transform: rotate(-6deg) scale(1);
     opacity: 1;
   }
 }
 
-/* planes and the scene root */
+/* the drawings: flat planes, a little depth under the mouse on desktops */
 .scene-root {
   position: relative;
   overflow-x: clip;
@@ -355,18 +376,6 @@ a {
 .land .plane {
   animation: plane-land 450ms var(--spring-soft) both;
 }
-.land .plane-1 {
-  animation-delay: 60ms;
-}
-.land .plane-2 {
-  animation-delay: 120ms;
-}
-.land .plane-3 {
-  animation-delay: 180ms;
-}
-.land .plane-4 {
-  animation-delay: 240ms;
-}
 @keyframes plane-land {
   from {
     opacity: 0;
@@ -377,24 +386,9 @@ a {
     translate: 0 0;
   }
 }
-.scene-enter {
-  animation: scene-enter 380ms var(--spring-soft) both;
-}
-@keyframes scene-enter {
-  from {
-    opacity: 0;
-    transform: scale(1.06);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
 
-/* low power: no tilt, no filters, baked tiles, calm fades */
-[data-saada="1"] .planes {
-  transform: none !important;
-}
+/* low power ("Simple view"): no depth, no filters */
+[data-saada="1"] .planes,
 [data-saada="1"] .plane {
   transform: none !important;
 }
@@ -404,9 +398,6 @@ a {
 }
 [data-saada="1"] .grain-layer {
   display: none;
-}
-[data-saada="1"] .baked {
-  background-image: var(--baked-grain);
 }
 [data-saada="1"] .lights circle {
   animation: none !important;
@@ -440,6 +431,7 @@ a {
 }
 
 .skel {
+  display: block;
   background: linear-gradient(90deg, color-mix(in srgb, var(--soot) 7%, transparent), color-mix(in srgb, var(--soot) 13%, transparent), color-mix(in srgb, var(--soot) 7%, transparent));
   background-size: 200% 100%;
   animation: skel 1.2s linear infinite;
@@ -470,36 +462,6 @@ a {
   background: color-mix(in srgb, var(--haldi) 22%, transparent);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 200ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 200ms !important;
-  }
-  .land .plane,
-  .scene-enter {
-    animation-name: fade-in !important;
-  }
-  .planes {
-    transform: none !important;
-  }
-}
-[data-calm="1"] *,
-[data-calm="1"] *::before,
-[data-calm="1"] *::after {
-  animation-duration: 200ms !important;
-  animation-iteration-count: 1 !important;
-  transition-duration: 200ms !important;
-}
-[data-calm="1"] .land .plane,
-[data-calm="1"] .scene-enter {
-  animation-name: fade-in !important;
-}
-[data-calm="1"] .planes {
-  transform: none !important;
-}
 @keyframes fade-in {
   from {
     opacity: 0;
@@ -512,299 +474,294 @@ h1[tabindex="-1"]:focus {
   outline: none;
 }
 
-/* ---------- Galla: empty desk, rail tabs, keycaps, rows ---------- */
-.desk-empty {
-  position: relative;
-  padding: 1.5rem;
-  border: 2px solid var(--soot);
-  border-radius: 6px;
-  background:
-    repeating-linear-gradient(90deg, transparent 0 46px, color-mix(in srgb, var(--brick) 7%, transparent) 46px 47px),
-    color-mix(in srgb, var(--chalk) 88%, var(--marigold));
-  box-shadow: var(--shadow-paper);
+/* motion, turned down by the device setting or the footer's Reduce motion */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+  .planes {
+    transform: none !important;
+  }
 }
-.desk-bell {
-  transform-origin: 250px 100px;
-  animation: bell-nudge 3.2s var(--spring-ui) 1.2s infinite;
+[data-calm="1"] *,
+[data-calm="1"] *::before,
+[data-calm="1"] *::after {
+  animation-duration: 1ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 1ms !important;
 }
-@keyframes bell-nudge {
-  0%, 86%, 100% { transform: rotate(0); }
-  89% { transform: rotate(-7deg); }
-  93% { transform: rotate(5deg); }
+[data-calm="1"] .planes {
+  transform: none !important;
 }
-.door-card {
-  display: grid;
-  grid-template-columns: 96px minmax(0, 1fr);
-  min-height: 44px;
-  border: 2px solid var(--soot);
-  border-radius: 5px;
-  background: var(--chalk);
-  color: var(--soot);
+
+/* ---------- page changes: a short crossfade, the header and nav holding still ---------- */
+:root[data-vt] .lane-header {
+  view-transition-name: lane-header;
+}
+:root[data-vt] .street-plate {
+  view-transition-name: street-plate;
+}
+:root[data-vt="fade"]::view-transition-old(root),
+:root[data-vt="fade"]::view-transition-new(root) {
+  animation-duration: 160ms;
+}
+.status-swap {
+  animation: fade-in 150ms ease-out both;
+}
+
+/* ---------- a shop's pages ---------- */
+/* the lane colour sets per shop on this wrapper, so its text shade is worked out here too */
+.lane {
+  --lane-a-ink: color-mix(in srgb, var(--lane-a) 62%, #1e1b18);
+}
+.demo-banner p {
+  margin: 0;
+}
+.status-pill {
+  background: var(--paper);
+  color: #1e1b18;
+  font-weight: 600;
+}
+.status-pill > [aria-hidden="true"] {
+  margin-top: 0.45em;
+}
+.status-pill[data-open="1"] {
+  background: color-mix(in srgb, var(--mint-enamel) 40%, var(--paper));
+}
+
+.page-card,
+.link-card {
+  box-shadow: var(--shadow-paper-sm);
   text-decoration: none;
-  box-shadow: var(--shadow-paper-sm, 3px 4px 0 color-mix(in srgb, var(--brick) 25%, transparent));
-  transition: transform 180ms var(--spring-ui), box-shadow 180ms var(--spring-ui);
-  overflow: hidden;
+  transition: transform 150ms ease-out, box-shadow 150ms ease-out;
 }
-.door-card:hover { transform: translate(-2px, -3px); box-shadow: 6px 8px 0 color-mix(in srgb, var(--brick) 30%, transparent); }
-.door-card:active { transform: scale(0.97); }
-.door-card:focus-visible { outline: 3px solid var(--lane-a, var(--rani)); outline-offset: 3px; }
-.door-art { display: block; border-right: 2px solid var(--soot); background: var(--paper); }
-.door-art svg { display: block; min-height: 100%; }
-
-.rail {
-  border: 2px solid var(--soot);
-  border-radius: 6px;
-  padding: 0.75rem;
-  background:
-    repeating-linear-gradient(0deg, transparent 0 13px, rgba(0, 0, 0, 0.05) 13px 14px),
-    color-mix(in srgb, var(--brick) 16%, var(--chalk));
+.page-card:hover,
+.link-card:hover {
+  transform: translate(-1px, -2px);
   box-shadow: var(--shadow-paper);
 }
-.rail-h {
-  font-family: var(--font-mono);
-  font-size: 0.68rem;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--muted);
-  margin-bottom: 0.35rem;
-}
-.tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0;
-  border: 1.5px solid var(--soot);
-  border-radius: 5px;
+/* a drawing shown on its own: framed, so its edges read as a picture, not as stray shapes */
+.art-frame {
   overflow: hidden;
-  background: var(--chalk);
+  border: 2px solid #1e1b18;
+  border-radius: 8px;
+  box-shadow: var(--shadow-paper);
+  background: var(--plaster);
 }
-.tab {
-  flex: 1 1 auto;
-  min-height: 44px;
-  min-width: 44px;
-  padding: 0 0.6rem;
-  border: 0;
-  border-right: 1.5px solid var(--soot);
-  border-bottom: 1.5px solid var(--soot);
-  margin: 0 -1.5px -1.5px 0;
-  background: transparent;
-  color: var(--soot);
-  font-family: var(--font-mono);
-  font-size: 0.76rem;
-  cursor: pointer;
-  position: relative;
-  transition: background 150ms, color 150ms;
+.page-card-art {
+  background: var(--plaster);
 }
-.tab[aria-pressed="true"] { background: var(--soot); color: var(--chalk); }
-.tab:active { transform: scale(0.97); }
-.tab:focus-visible { outline: 3px solid var(--lane-a, var(--rani)); outline-offset: -3px; z-index: 1; }
+.page-card-art svg {
+  display: block;
+}
 
-kbd, .kbd {
+/* the page nav: one label per page; the page you are on is marked */
+.plate-link {
+  color: #1e1b18;
+  text-decoration: none;
+  border-top: 4px solid transparent;
+}
+.plate-link.is-here {
+  border-top-color: #1e1b18;
+  background: color-mix(in srgb, var(--chalk) 55%, transparent);
+  font-weight: 600;
+}
+.plate-link:focus-visible {
+  outline-offset: -3px;
+}
+
+/* numbered steps on the booking and order pages */
+.step-h {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.3;
+  padding: 0;
+}
+.step-n {
   display: inline-grid;
   place-items: center;
-  min-width: 1.7em;
-  height: 1.7em;
-  padding: 0 0.4em;
-  border: 1.5px solid var(--soot);
-  border-bottom-width: 3px;
-  border-radius: 4px;
-  background: var(--chalk);
-  color: var(--soot);
-  font-family: var(--font-mono);
-  font-size: 0.75rem;
-  line-height: 1;
+  flex: none;
+  width: 1.9rem;
+  height: 1.9rem;
+  border-radius: 999px;
+  background: #1e1b18;
+  color: #fff4e0;
+  font-size: 1rem;
+  font-weight: 600;
 }
-.row-in { animation: plane-land 320ms var(--spring-ui) both; }
-.stub {
-  --notch: radial-gradient(circle at 0 50%, transparent 9px, #000 9.5px) left / 51% 100% no-repeat, radial-gradient(circle at 100% 50%, transparent 9px, #000 9.5px) right / 51% 100% no-repeat;
-  -webkit-mask: var(--notch);
-  mask: var(--notch);
-  clip-path: none;
+
+/* a card that is a radio button: a service to book. Positioned, so its hidden radio stays inside it. */
+.choice-card,
+.day-chip,
+.chip {
+  position: relative;
 }
-.rubber {
-  display: inline-block;
-  font-family: var(--font-mono);
-  font-size: 0.66rem;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  padding: 0.05rem 0.4rem;
-  border: 2px double currentColor;
-  border-radius: 4px;
-  transform: rotate(-4deg);
+.choice-card {
+  display: block;
+  min-height: 44px;
+  padding: 0.7rem 0.9rem;
+  border: 2px solid #1e1b18;
+  border-radius: 6px;
+  background: var(--paper);
+  color: #1e1b18;
+  cursor: pointer;
+}
+.choice-card:has(input:checked) {
+  background: #1e1b18;
+  color: #fff4e0;
+}
+.choice-card:has(input:checked) .text-\[\#4a4038\] {
+  color: #e9dcc4;
+}
+.choice-card:has(input:focus-visible),
+.day-chip:has(input:focus-visible),
+.chip:has(input:focus-visible) {
+  outline: 3px solid var(--enamel-blue);
+  outline-offset: 2px;
+}
+
+/* days: a row of chips that scrolls sideways, with arrows */
+.day-row {
+  mask-image: linear-gradient(90deg, #000 calc(100% - 20px), transparent 100%);
+  padding-inline: 4px;
+}
+.day-chip {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-width: 4.25rem;
+  min-height: 4.5rem;
+  padding: 0.35rem 0.5rem;
+  border: 2px solid #1e1b18;
+  border-radius: 6px;
+  background: var(--paper);
+  color: #1e1b18;
+  cursor: pointer;
+  text-align: center;
+}
+.day-chip:has(input:checked) {
+  background: #1e1b18;
+  color: #fff4e0;
+}
+.day-chip.is-closed {
+  border-style: dashed;
+  color: #5a5048;
+}
+.day-chip.is-closed:has(input:checked) {
+  color: #fff4e0;
+}
+.day-arrow {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 2px solid #1e1b18;
+  border-radius: 999px;
+  background: var(--paper);
+  color: #1e1b18;
+  cursor: pointer;
+}
+
+/* times: a grid of buttons, never scrolled sideways */
+.time-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.1rem;
+  min-height: 3.5rem;
+  padding: 0.35rem 0.25rem;
+  border: 2px solid #1e1b18;
+  border-radius: 6px;
+  background: var(--paper);
+  color: #1e1b18;
+  cursor: pointer;
+  line-height: 1.2;
+}
+.time-btn:hover:not([disabled]) {
+  background: #fff;
+}
+.time-btn[disabled] {
+  cursor: not-allowed;
+  border-style: dashed;
+  color: #5a5048;
   background: transparent;
 }
-::view-transition-group(chit-open) { animation-duration: 340ms; animation-timing-function: var(--spring-ui); }
-::view-transition-old(chit-open), ::view-transition-new(chit-open) { height: 100%; object-fit: cover; }
-@media (prefers-reduced-motion: reduce) {
-  .desk-bell, .row-in { animation: none; }
-  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: 200ms !important; }
+.time-btn.is-mine {
+  background: #1e1b18;
+  color: #fff4e0;
 }
-:root[data-calm="1"] .desk-bell, :root[data-calm="1"] .row-in { animation: none; }
-
-/* Chai Counter hook board: wood grain, a brass rod, hooks that lean in when free */
-.hook-board {
-  background:
-    repeating-linear-gradient(90deg, transparent 0 22px, rgba(0, 0, 0, 0.08) 22px 23px, transparent 23px 61px, rgba(255, 220, 160, 0.05) 61px 63px),
-    linear-gradient(color-mix(in srgb, var(--brick) 86%, #3b2a12), color-mix(in srgb, var(--brick) 70%, #24170a));
-  box-shadow: var(--shadow-paper), inset 0 2px 0 rgba(255, 220, 160, 0.12);
-}
-.hook-rod {
-  background: linear-gradient(#f0cf7a, #b98a2e 55%, #6e4f17);
-  border: 1.5px solid #1e1b18;
-}
-.hook { transition: transform 180ms var(--spring-ui); }
-.hook:not(.is-taken):hover, .hook:not(.is-taken):focus-visible { transform: translateY(2px); }
-.hook-ring { transform-box: fill-box; transform-origin: center; transition: transform 200ms var(--spring-ui), stroke 150ms; }
-.hook:not(.is-taken):hover .hook-ring { transform: scale(1.18); stroke: #fff4e0; }
-.hook.is-taken { cursor: not-allowed; }
-
-/* ---------- Galli Walk: how the next scene enters (set by the walk, read once by the scene root) ---------- */
-.scene-root[data-enter="left"] { animation: pan-in-from-right 380ms var(--spring-ui) both; }
-.scene-root[data-enter="right"] { animation: pan-in-from-left 380ms var(--spring-ui) both; }
-@keyframes pan-in-from-right { from { transform: translateX(100%); } to { transform: none; } }
-@keyframes pan-in-from-left { from { transform: translateX(-100%); } to { transform: none; } }
-/* the 3D planes lag the root by 0, 30, 60 and 90 ms so the depth reads while the street pans */
-.scene-root[data-enter="left"] .plane, .scene-root[data-enter="vt-left"] .plane { --lag: 22px; }
-.scene-root[data-enter="right"] .plane, .scene-root[data-enter="vt-right"] .plane { --lag: -22px; }
-.scene-root[data-enter="left"] .plane, .scene-root[data-enter="right"] .plane,
-.scene-root[data-enter="vt-left"] .plane, .scene-root[data-enter="vt-right"] .plane { animation: plane-lag 380ms var(--spring-ui) both; animation-delay: 0ms; }
-.scene-root[data-enter$="left"] .plane-1, .scene-root[data-enter$="right"] .plane-1 { animation-delay: 30ms; }
-.scene-root[data-enter$="left"] .plane-2, .scene-root[data-enter$="right"] .plane-2 { animation-delay: 60ms; }
-.scene-root[data-enter$="left"] .plane-3, .scene-root[data-enter$="right"] .plane-3,
-.scene-root[data-enter$="left"] .plane-4, .scene-root[data-enter$="right"] .plane-4 { animation-delay: 90ms; }
-@keyframes plane-lag { from { translate: var(--lag, 0) 0; } to { translate: 0 0; } }
-/* walking out (Back): the previous scene settles back into place while the building you left shrinks into its door */
-.scene-root[data-enter="out"] { animation: walk-out-settle 600ms var(--ease-toran) both; }
-@keyframes walk-out-settle { from { opacity: 0; transform: scale(1.14); } 40% { opacity: 1; } to { opacity: 1; transform: none; } }
-.scene-root[data-enter="out"] .plane { animation: plane-settle 520ms var(--spring-soft) both; }
-.scene-root[data-enter="out"] .plane-4 { animation-delay: 160ms; }
-@keyframes plane-settle { from { translate: 0 -14px; } to { translate: 0 0; } }
-/* view transitions run the whole set piece in pseudo-elements: the root itself does not animate again */
-.scene-root[data-enter^="vt"] { animation: none; }
-.scene-root[data-enter="calm"] { animation: fade-in 200ms ease-out both; }
-.scene-root[data-enter="calm"] .plane { animation: none; }
-.scene-root[data-enter="saada"] { animation: saada-in 200ms ease-out both; }
-.scene-root[data-enter="saada-r"] { animation: saada-in-r 200ms ease-out both; }
-.scene-root[data-enter^="saada"] .plane { animation: none; }
-@keyframes saada-in { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
-@keyframes saada-in-r { from { opacity: 0; transform: translateX(-24px); } to { opacity: 1; transform: none; } }
-
-/* while a walk's view transition runs, the header and the street plate stay put above the moving street */
-:root[data-vt] .lane-header { view-transition-name: lane-header; }
-:root[data-vt] .street-plate { view-transition-name: street-plate; }
-:root[data-vt="in"]::view-transition-old(root) {
-  animation: vt-dolly 480ms var(--ease-toran) both;
-  transform-origin: var(--walk-ox, 50%) var(--walk-oy, 50%);
-}
-:root[data-vt="in"]::view-transition-new(root) { animation: vt-land 440ms var(--spring-soft) 120ms both; }
-@keyframes vt-dolly { 60% { opacity: 0.35; } to { transform: scale(1.9); opacity: 0; } }
-@keyframes vt-land { from { opacity: 0; transform: scale(1.06); } to { opacity: 1; transform: none; } }
-:root[data-vt]::view-transition-group(galli-door) { animation-duration: 480ms; animation-timing-function: var(--ease-toran); }
-:root[data-vt]::view-transition-old(galli-door),
-:root[data-vt]::view-transition-new(galli-door) { height: 100%; object-fit: cover; animation-duration: 480ms; }
-:root[data-vt="left"]::view-transition-old(root) { animation: vt-out-left 380ms var(--spring-ui) both; }
-:root[data-vt="left"]::view-transition-new(root) { animation: vt-in-right 380ms var(--spring-ui) both; }
-:root[data-vt="right"]::view-transition-old(root) { animation: vt-out-right 380ms var(--spring-ui) both; }
-:root[data-vt="right"]::view-transition-new(root) { animation: vt-in-left 380ms var(--spring-ui) both; }
-@keyframes vt-out-left { to { transform: translateX(-100%); } }
-@keyframes vt-out-right { to { transform: translateX(100%); } }
-@keyframes vt-in-right { from { transform: translateX(100%); } }
-@keyframes vt-in-left { from { transform: translateX(-100%); } }
-
-.plate-marker { transition: transform 380ms var(--spring-ui); will-change: transform; }
-
-@media (prefers-reduced-motion: reduce) {
-  .scene-root[data-enter]:not([data-enter^="vt"]) { animation: fade-in 200ms ease-out both !important; }
-  .scene-root[data-enter] .plane { animation: none !important; }
-  .plate-marker { transition: opacity 200ms; }
-}
-:root[data-calm="1"] .scene-root[data-enter]:not([data-enter^="vt"]) { animation: fade-in 200ms ease-out both !important; }
-:root[data-calm="1"] .scene-root[data-enter] .plane { animation: none !important; }
-:root[data-calm="1"] .plate-marker { transition: none; }
-
-/* ---------- Galla: Hisaab numbers are doors; the coin drops into the galla box ---------- */
-.hisaab-tile { min-height: 44px; cursor: pointer; transition: transform 150ms var(--spring-ui), box-shadow 150ms; }
-.hisaab-tile:hover { transform: translate(-1px, -2px); }
-.hisaab-tile:active { transform: scale(0.97); }
-.hisaab-tile:focus-visible { outline: 3px solid var(--lane-a); outline-offset: 2px; }
-/* the coin hits the slot, bounces once, then drops in behind the box front */
-@keyframes coin-drop {
-  0% { transform: translateY(-38px); opacity: 0; }
-  10% { opacity: 1; }
-  48% { transform: translateY(10px); }
-  64% { transform: translateY(0); }
-  82% { transform: translateY(14px); opacity: 1; }
-  100% { transform: translateY(20px); opacity: 0; }
-}
-@keyframes box-bump { 0%, 46% { transform: none; } 54% { transform: translateY(3px); } 66% { transform: translateY(-1px); } 82% { transform: translateY(1.5px); } 100% { transform: none; } }
-
-/* ---------- Chai Counter: the jar token pops back, the jar becomes the stub ---------- */
-.token-pop { animation: token-pop 380ms var(--spring-stamp) both; }
-@keyframes token-pop { from { transform: scale(0.4); opacity: 0; } to { transform: none; opacity: 1; } }
-::view-transition-group(jar-stub) { animation-duration: 450ms; animation-timing-function: var(--spring-soft); }
-::view-transition-old(jar-stub), ::view-transition-new(jar-stub) { height: 100%; object-fit: cover; }
-
-/* ---------- Enquiry chit: folded into a boat, it sails into the postbox ---------- */
-.boat-sail { animation: boat-sail 300ms 900ms cubic-bezier(0.65, 0, 0.35, 1) forwards; }
-@keyframes boat-sail { to { transform: translate(172px, -14px) scale(0.35); opacity: 0; } }
-.postbox-gulp { transform-box: fill-box; transform-origin: 50% 100%; animation: postbox-gulp 300ms 1120ms var(--spring-ui) both; }
-@keyframes postbox-gulp { 0% { transform: none; } 35% { transform: translateY(2px) scaleY(0.97); } 70% { transform: translateY(-1px); } 100% { transform: none; } }
-
-/* ---------- Shutter: the letterbox slot opens down into the chit ---------- */
-.slot-grow { transform-origin: 50% 0; animation: slot-grow 330ms var(--spring-ui) both; }
-@keyframes slot-grow { from { transform: scale(0.6, 0.04); opacity: 0.3; } to { transform: none; opacity: 1; } }
-
-/* ---------- Editor: on reroll the planes fold flat like paper toys, then stand up 40 ms apart ---------- */
-.flatpack .plane { animation: flatpack 350ms var(--spring-ui) both; }
-.flatpack .plane-1 { animation-delay: 40ms; }
-.flatpack .plane-2 { animation-delay: 80ms; }
-.flatpack .plane-3 { animation-delay: 120ms; }
-.flatpack .plane-4 { animation-delay: 160ms; }
-@keyframes flatpack {
-  0% { translate: 0 0; rotate: none; scale: none; }
-  43% { translate: 0 40%; rotate: x 80deg; scale: 1 0.2; }
-  100% { translate: 0 0; rotate: none; scale: none; }
+.time-btn.is-mine[disabled] {
+  color: #fff4e0;
+  background: #1e1b18;
+  border-style: solid;
 }
 
-/* Calm and reduced motion: every one of these set pieces is a plain 200 ms fade */
-@media (prefers-reduced-motion: reduce) {
-  .flatpack .plane, .postbox-gulp, .slot-grow, .token-pop { animation-name: fade-in !important; animation-delay: 0ms !important; }
+/* small facts next to an item: stock left, the per-person limit */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 0.5rem;
+  border: 1.5px solid color-mix(in srgb, #1e1b18 45%, transparent);
+  border-radius: 999px;
+  line-height: 1.6;
 }
-:root[data-calm="1"] .flatpack .plane, :root[data-calm="1"] .postbox-gulp, :root[data-calm="1"] .slot-grow, :root[data-calm="1"] .token-pop { animation-name: fade-in !important; animation-delay: 0ms !important; }
-
-/* Calm and Saada walks: a 200 ms crossfade of the whole street (Saada adds a 24 px slide), the header and
-   the street plate holding still; the new scene's planes do not land on their own */
-:root[data-vt="calm"]::view-transition-old(root), :root[data-vt="calm"]::view-transition-new(root),
-:root[data-vt^="saada"]::view-transition-old(root) { animation-duration: 200ms; }
-:root[data-vt="saada"]::view-transition-new(root) { animation: saada-in 200ms ease-out both; }
-:root[data-vt="saada-r"]::view-transition-new(root) { animation: saada-in-r 200ms ease-out both; }
-.scene-root[data-enter="vt-calm"] .plane, .scene-root[data-enter^="vt-saada"] .plane { animation: none; }
-[data-saada="1"] .land .plane { animation: fade-in 200ms ease-out both; }
-
-/* Under Calm, reduced motion and Saada the walk's view transition is the crossfade: the arriving scene and its
-   planes do not fade in a second time inside it */
-:root[data-calm="1"] .scene-root[data-enter^="vt"],
-:root[data-calm="1"] .scene-root[data-enter^="vt"] .plane { animation: none !important; }
-@media (prefers-reduced-motion: reduce) {
-  .scene-root[data-enter^="vt"],
-  .scene-root[data-enter^="vt"] .plane { animation: none !important; }
+.badge-low {
+  border-color: #1e1b18;
+  font-weight: 600;
 }
-[data-saada="1"] .scene-root[data-enter^="vt"] .plane { animation: none; }
+.badge-out {
+  border-color: var(--sindoor-ink);
+  color: var(--sindoor-ink);
+  font-weight: 600;
+}
 
-/* the live island's status replaces the rendered one with a 150 ms fade, and only when it differs */
-.status-swap { animation: fade-in 150ms ease-out both; }
+/* the order steppers */
+.stepper {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 2px solid #1e1b18;
+  border-radius: 6px;
+  background: var(--chalk);
+  color: #1e1b18;
+  font-size: 1.25rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.stepper[disabled] {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
 
-/* ---------- QA round: layout, touch and honesty fixes ---------- */
-
-/* a tin sheet nailed up: four rivets over the corrugation (the lane footer and the street plate) */
-.tin-sheet {
-  --rivet: radial-gradient(circle, #f1ece2 0 1.4px, #8f8677 1.6px 2.5px, #1e1b18 2.6px 3.1px, transparent 3.3px);
-  background-image:
-    var(--rivet), var(--rivet), var(--rivet), var(--rivet),
-    repeating-linear-gradient(90deg, rgba(255, 250, 240, 0.24) 0 1.5px, transparent 1.5px 7px, rgba(30, 27, 24, 0.1) 7px 8px, transparent 8px 12px),
-    linear-gradient(180deg, rgba(255, 250, 240, 0.32), transparent 42%, rgba(30, 27, 24, 0.12));
-  background-size: 14px 14px, 14px 14px, 14px 14px, 14px 14px, auto, auto;
-  background-position: 4px 4px, calc(100% - 4px) 4px, 4px calc(100% - 4px), calc(100% - 4px) calc(100% - 4px), 0 0, 0 0;
-  background-repeat: no-repeat, no-repeat, no-repeat, no-repeat, repeat, no-repeat;
+/* a choice chip in a question form */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.35rem 0.85rem;
+  border: 2px solid #1e1b18;
+  border-radius: 999px;
+  background: #fff;
+  color: #1e1b18;
+  font-weight: 600;
+  cursor: pointer;
+}
+.chip:has(input:checked) {
+  background: #1e1b18;
+  color: #fff4e0;
 }
 
 /* text links people tap: at least 24 px tall, 44 px under a finger, without changing how they look */
@@ -815,26 +772,20 @@ kbd, .kbd {
   padding-block: 4px;
 }
 @media (pointer: coarse) {
-  .tap { min-height: 44px; }
+  .tap {
+    min-height: 44px;
+    min-width: 44px;
+    justify-content: center;
+  }
 }
 
-/* the demo banner is one fixed line at every width and in every font, so nothing below it shifts when fonts load */
-.demo-banner {
-  height: 28px;
-  line-height: 28px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+/* the footer's display settings */
+.display-settings > summary {
+  list-style: none;
 }
-.demo-banner .tap {
-  display: inline-block;
-  height: 28px;
-  min-height: 0;
-  padding-block: 0;
-  line-height: 28px;
+.display-settings > summary::-webkit-details-marker {
+  display: none;
 }
-
-/* the Calm and Saada switches: a small lamp says whether it is on */
 .toggle-led {
   display: inline-block;
   width: 0.6rem;
@@ -846,90 +797,322 @@ kbd, .kbd {
 .toggle[aria-pressed="true"] .toggle-led {
   background: var(--haldi);
   border-color: var(--haldi);
-  box-shadow: 0 0 6px color-mix(in srgb, var(--haldi) 70%, transparent);
 }
 
-/* keyboard shortcut hints are for keyboards: a phone never shows them */
-@media (hover: none) and (pointer: coarse) {
-  .kbd-hint, .kbd-only, .rail kbd, .desk-empty { display: none !important; }
-}
-
-/* the gate on a short laptop screen: the art shrinks so the first CTA row ends above the street plate */
-@media (min-width: 768px) and (max-height: 820px) {
-  .gate-hero {
-    padding-top: 1.25rem;
-    grid-template-columns: minmax(0, min(460px, calc((100dvh - 200px) * 0.6923))) minmax(0, 1fr);
+/* keyboard shortcut hints are for keyboards: a phone or tablet never shows them */
+@media (hover: none), (pointer: coarse) {
+  .kbd-hint,
+  .kbd-only,
+  .rail kbd {
+    display: none !important;
   }
-  .gate-hero-art { max-width: min(460px, calc((100dvh - 200px) * 0.6923)); }
-  .gate-hero-copy { justify-content: flex-start; }
 }
-@media (min-width: 768px) and (max-width: 1023px) and (max-height: 820px) {
-  .gate-hero { grid-template-columns: minmax(0, min(300px, calc((100dvh - 200px) * 0.6923))) minmax(0, 1fr); }
-}
-
-/* the shutter on a short screen: a smaller line, and real space between the letterbox, the button and the rail */
-@media (max-height: 600px) {
-  .shutter-line { font-size: clamp(1.5rem, 7.5vh, 2.6rem); margin-top: 0.35rem; }
-  .shutter-slot { margin-top: 1.5vh; }
-  .shutter-lift { margin-bottom: 40px; padding-top: 14px; }
-  .shutter-hasp { display: none; }
-}
-
-/* home and the Galli wall: one short entrance, the shops rising onto the street one after another */
-@keyframes shop-rise {
-  from { opacity: 0; transform: translateY(16px); }
-  to { opacity: 1; transform: none; }
-}
-@keyframes banao-peek {
-  0% { transform: translateY(0); }
-  45% { transform: translateY(-56px); }
-  100% { transform: translateY(0); }
-}
-@keyframes toran-in {
-  from { opacity: 0; transform: translateY(-12px) rotate(-0.5deg); }
-  to { opacity: 1; transform: none; }
-}
-@keyframes lost-tilt {
-  from { transform: rotate(-7deg); }
-  to { transform: rotate(0deg); }
-}
-.demo-shop, .wall-shop { animation: shop-rise 520ms var(--spring-soft) both; }
-.banao-shutter { animation: banao-peek 640ms var(--ease-toran) 380ms both; }
-.toran-swing { animation: toran-in 700ms var(--spring-soft) both; transform-origin: 50% 0; }
-.lost-board { transform-origin: 150px 66px; animation: lost-tilt 1200ms var(--spring-stamp) both; }
-@media (prefers-reduced-motion: reduce) {
-  .demo-shop, .wall-shop, .banao-shutter, .toran-swing, .lost-board { animation: none !important; }
-}
-:root[data-calm="1"] .demo-shop, :root[data-calm="1"] .wall-shop, :root[data-calm="1"] .banao-shutter,
-:root[data-calm="1"] .toran-swing, :root[data-calm="1"] .lost-board { animation: none !important; }
 
 /* two-step confirm: the first tap only opens the question */
-.confirm-step > summary { list-style: none; cursor: pointer; }
-.confirm-step > summary::-webkit-details-marker { display: none; }
-.confirm-step[open] > summary { background: var(--soot); color: var(--chalk); }
-
-/* the seven buildings strip: an edge fade says there is more, on phones only */
-@media (max-width: 767px) {
-  .seven { mask-image: linear-gradient(90deg, #000 85%, transparent); }
+.confirm-step > summary {
+  list-style: none;
+  cursor: pointer;
+}
+.confirm-step > summary::-webkit-details-marker {
+  display: none;
+}
+.confirm-step[open] > summary {
+  background: #1e1b18;
+  color: #fff4e0;
 }
 
 /* the Plain Lane stays plain, but its links and radios are still a finger wide */
-.plain-lane a { display: inline-block; padding-block: 3px; }
-.plain-lane input[type="radio"] { width: 1.5rem; height: 1.5rem; }
+.plain-lane a {
+  display: inline-block;
+  padding-block: 3px;
+}
+.plain-lane input[type="radio"] {
+  width: 1.5rem;
+  height: 1.5rem;
+}
 
-/* the Rooftop map. The marker is the lane's own gate, framed, on a brass stem; the dot at its foot is the door */
-.map-door { display: flex; flex-direction: column; align-items: center; width: 52px; pointer-events: none; filter: drop-shadow(2px 3px 0 color-mix(in srgb, var(--brick) 35%, transparent)); }
-.map-door-card { display: block; width: 52px; overflow: hidden; border: 2px solid var(--soot); border-radius: 4px 4px 2px 2px; background: var(--chalk); }
-.map-door .stage { perspective: none; }
-.map-door .planes, .map-door .plane { transform: none !important; transition: none !important; animation: none !important; }
-.map-door-stem { display: block; width: 3px; height: 14px; background: #7a5414; }
-.map-door-dot { display: block; width: 12px; height: 12px; margin-top: -1px; border-radius: 50%; background: #c9962e; border: 2px solid #7a5414; }
-/* the studio's brass pin: the owner drags it onto their door */
-.map-pin-brass { width: 34px; height: 48px; cursor: grab; touch-action: none; filter: drop-shadow(2px 3px 0 rgba(30, 27, 24, 0.3)); }
-.map-pin-brass:active { cursor: grabbing; }
-.map-frame .maplibregl-map { font-family: var(--font-mono); }
-.map-frame .maplibregl-ctrl-attrib { background: color-mix(in srgb, var(--chalk) 88%, transparent); color: var(--soot); font-size: 10px; }
-.map-frame .maplibregl-ctrl-attrib a { color: inherit; }
-.map-frame .maplibregl-ctrl-group { border: 1.5px solid var(--soot); border-radius: 5px; box-shadow: none; }
-.map-frame .maplibregl-ctrl-group button { width: 36px; height: 36px; }
-.map-frame .maplibregl-cooperative-gesture-screen { font-family: var(--font-mono); font-size: 0.85rem; }
+/* the 404 signpost settles once */
+@keyframes lost-tilt {
+  from {
+    transform: rotate(-7deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+.lost-board {
+  transform-origin: 150px 66px;
+  animation: lost-tilt 1000ms var(--spring-stamp) both;
+}
+@keyframes shop-rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.wall-shop {
+  animation: shop-rise 420ms var(--spring-soft) both;
+}
+
+/* ---------- the inbox ---------- */
+.desk-empty {
+  position: relative;
+  padding: 1.25rem;
+  border: 2px solid var(--soot);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--chalk) 88%, var(--marigold));
+  box-shadow: var(--shadow-paper);
+}
+.rail {
+  border: 2px solid var(--soot);
+  border-radius: 6px;
+  padding: 0.75rem;
+  background: color-mix(in srgb, var(--brick) 10%, var(--chalk));
+  box-shadow: var(--shadow-paper);
+}
+.rail-h {
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  margin-bottom: 0.35rem;
+}
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0;
+  border: 2px solid var(--soot);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--chalk);
+}
+.tab {
+  flex: 1 1 auto;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 0.6rem;
+  border: 0;
+  border-right: 2px solid var(--soot);
+  border-bottom: 2px solid var(--soot);
+  margin: 0 -2px -2px 0;
+  background: transparent;
+  color: var(--soot);
+  font-family: var(--font-body);
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  position: relative;
+}
+.tab[aria-pressed="true"] {
+  background: var(--soot);
+  color: var(--chalk);
+}
+.tab:focus-visible {
+  outline: 3px solid var(--enamel-blue);
+  outline-offset: -3px;
+  z-index: 1;
+}
+kbd,
+.kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.7em;
+  height: 1.7em;
+  padding: 0 0.4em;
+  border: 1.5px solid var(--soot);
+  border-bottom-width: 3px;
+  border-radius: 4px;
+  background: var(--chalk);
+  color: var(--soot);
+  font-family: var(--font-body);
+  font-size: 0.75rem;
+  line-height: 1;
+}
+.row-in {
+  animation: plane-land 280ms var(--spring-ui) both;
+}
+.rubber {
+  display: inline-block;
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.05rem 0.45rem;
+  border: 2px solid currentColor;
+  border-radius: 4px;
+}
+.hisaab-tile {
+  min-height: 44px;
+  cursor: pointer;
+  transition: transform 150ms var(--spring-ui);
+}
+.hisaab-tile:active {
+  transform: scale(0.98);
+}
+::view-transition-group(chit-open) {
+  animation-duration: 300ms;
+  animation-timing-function: var(--spring-ui);
+}
+::view-transition-old(chit-open),
+::view-transition-new(chit-open) {
+  height: 100%;
+  object-fit: cover;
+}
+/* the cash box: a coin drops in when a booking is confirmed or an order is paid */
+@keyframes coin-drop {
+  0% {
+    transform: translateY(-38px);
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  48% {
+    transform: translateY(10px);
+  }
+  64% {
+    transform: translateY(0);
+  }
+  82% {
+    transform: translateY(14px);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(20px);
+    opacity: 0;
+  }
+}
+@keyframes box-bump {
+  0%,
+  46% {
+    transform: none;
+  }
+  54% {
+    transform: translateY(3px);
+  }
+  66% {
+    transform: translateY(-1px);
+  }
+  82% {
+    transform: translateY(1.5px);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+/* ---------- Studio ---------- */
+.flatpack .plane {
+  animation: flatpack 350ms var(--spring-ui) both;
+}
+.flatpack .plane-1 {
+  animation-delay: 40ms;
+}
+.flatpack .plane-2 {
+  animation-delay: 80ms;
+}
+.flatpack .plane-3 {
+  animation-delay: 120ms;
+}
+.flatpack .plane-4 {
+  animation-delay: 160ms;
+}
+@keyframes flatpack {
+  0% {
+    translate: 0 0;
+    rotate: none;
+    scale: none;
+  }
+  43% {
+    translate: 0 40%;
+    rotate: x 80deg;
+    scale: 1 0.2;
+  }
+  100% {
+    translate: 0 0;
+    rotate: none;
+    scale: none;
+  }
+}
+
+/* ---------- the contact map ---------- */
+.map-door {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 52px;
+  pointer-events: none;
+  filter: drop-shadow(2px 3px 0 color-mix(in srgb, var(--brick) 35%, transparent));
+}
+.map-door-card {
+  display: block;
+  width: 52px;
+  overflow: hidden;
+  border: 2px solid var(--soot);
+  border-radius: 4px 4px 2px 2px;
+  background: var(--chalk);
+}
+.map-door .stage {
+  perspective: none;
+}
+.map-door .planes,
+.map-door .plane {
+  transform: none !important;
+  transition: none !important;
+  animation: none !important;
+}
+.map-door-stem {
+  display: block;
+  width: 3px;
+  height: 14px;
+  background: #7a5414;
+}
+.map-door-dot {
+  display: block;
+  width: 12px;
+  height: 12px;
+  margin-top: -1px;
+  border-radius: 50%;
+  background: #c9962e;
+  border: 2px solid #7a5414;
+}
+/* the studio's pin: the owner drags it onto their door */
+.map-pin-brass {
+  width: 34px;
+  height: 48px;
+  cursor: grab;
+  touch-action: none;
+  filter: drop-shadow(2px 3px 0 rgba(30, 27, 24, 0.3));
+}
+.map-pin-brass:active {
+  cursor: grabbing;
+}
+.map-frame .maplibregl-map {
+  font-family: var(--font-body);
+}
+.map-frame .maplibregl-ctrl-attrib {
+  background: color-mix(in srgb, var(--chalk) 88%, transparent);
+  color: var(--soot);
+  font-size: 12px;
+}
+.map-frame .maplibregl-ctrl-attrib a {
+  color: inherit;
+}
+.map-frame .maplibregl-ctrl-group {
+  border: 1.5px solid var(--soot);
+  border-radius: 5px;
+  box-shadow: none;
+}
+.map-frame .maplibregl-ctrl-group button {
+  width: 36px;
+  height: 36px;
+}
+.map-frame .maplibregl-cooperative-gesture-screen {
+  font-family: var(--font-body);
+  font-size: 0.875rem;
+}
+
+}

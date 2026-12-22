@@ -14,7 +14,7 @@ export async function deskFor(laneId: string): Promise<Desk | null> {
     return {
       scope: { kind: "demo", laneIds: lanes.map((l) => l.id), demoSid: sid, tz: "Asia/Kolkata" },
       run: (fn) => withSystem(fn),
-      label: "Demo Galla",
+      label: "Inbox (demo)",
     };
   }
   if (!/^[0-9a-f-]{36}$/.test(laneId)) return null;

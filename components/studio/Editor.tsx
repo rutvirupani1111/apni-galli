@@ -8,7 +8,7 @@ import { Facade } from "@/components/art/facades";
 import { CoverMotif, KitDefs } from "@/components/art/kit";
 import { dna, DNA_KEYS, DNA_LABELS, newSeed, SCENES, type DnaKey, type SceneSlug } from "@/lib/dna";
 import { triadVars } from "@/lib/palette";
-import { SCENE_META, livePlaceholders, type LaneDoc } from "@/lib/doc";
+import { SCENE_NAME, livePlaceholders, type LaneDoc } from "@/lib/doc";
 import { pinText } from "@/lib/mappin";
 
 // the pin picker brings MapLibre with it, so it loads only when the owner opens it
@@ -102,7 +102,7 @@ export function Editor({ laneId, handle, initial, version: v0, published }: { la
         }
         if (!r.ok) {
           setSave("offline");
-          setPubMsg(j.error ?? "Save nahi hua");
+          setPubMsg(j.error ?? "Could not save. Please check your connection.");
           return;
         }
         version.current = j.version;
@@ -186,7 +186,7 @@ export function Editor({ laneId, handle, initial, version: v0, published }: { la
     setPubMsg("");
     const r = await fetch(`/api/studio/${laneId}/publish`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) return setPubMsg(j.error ?? "Publish nahi hua");
+    if (!r.ok) return setPubMsg(j.error ?? "Could not publish. Please try again.");
     setPubMsg(`Live: ${j.summary}`);
     setSheet(null);
   };
@@ -197,14 +197,14 @@ export function Editor({ laneId, handle, initial, version: v0, published }: { la
     if (r.ok) {
       change((x) => Object.assign(x, j.doc));
       setSheet(null);
-      setPubMsg("Purana version draft mein wapas aaya. Publish karo to live hoga.");
+      setPubMsg("The old version is back in your draft. Publish to make it live.");
     }
   };
 
   const commands = useMemo(
     () => [
-      { k: "add item", run: () => change((x) => x.window.items.push({ id: "w" + Date.now().toString(36), title: "Naya item", blurb: "Ek line", motif: x.window.items.length % 8, stamp: null })) },
-      { k: "reroll lane", run: reroll },
+      { k: "add item", run: () => change((x) => x.window.items.push({ id: "w" + Date.now().toString(36), title: "New item", blurb: "One line about it", motif: x.window.items.length % 8, stamp: null })) },
+      { k: "new drawing", run: reroll },
       { k: "undo", run: undo },
       { k: "redo", run: redo },
       { k: "preview phone", run: () => setPhone(true) },
@@ -212,8 +212,8 @@ export function Editor({ laneId, handle, initial, version: v0, published }: { la
       { k: "publish", run: openPublish },
       { k: "add service (settings)", run: () => (location.href = `/studio/${laneId}/settings#services`) },
       { k: "edit hours (settings)", run: () => (location.href = `/studio/${laneId}/settings#hours`) },
-      { k: "open galla", run: () => (location.href = `/studio/${laneId}/galla`) },
-      ...SCENES.map((s) => ({ k: `${doc.scenes.includes(s) ? "remove" : "add"} ${SCENE_META[s].name}`, run: () => change((x) => (x.scenes = x.scenes.includes(s) ? x.scenes.filter((y) => y !== s) : [...x.scenes, s])) })),
+      { k: "open inbox", run: () => (location.href = `/studio/${laneId}/galla`) },
+      ...SCENES.map((s) => ({ k: `${doc.scenes.includes(s) ? "remove page:" : "add page:"} ${SCENE_NAME[s]}`, run: () => change((x) => (x.scenes = x.scenes.includes(s) ? x.scenes.filter((y) => y !== s) : [...x.scenes, s])) })),
     ],
     [change, reroll, undo, redo, openPublish, laneId, doc.scenes],
   );
@@ -271,7 +271,7 @@ export function Editor({ laneId, handle, initial, version: v0, published }: { la
   }, [reroll]);
 
   const ph = (p: string) => doc.placeholders.includes(p);
-  const lantern = { saved: "Saved", saving: "Saving…", offline: "Offline, will save", conflict: "Doosre tab mein badla hai" }[save];
+  const lantern = { saved: "Saved", saving: "Saving…", offline: "Offline, will save", conflict: "Changed in another tab" }[save];
 
   const preview = (
     <div className="space-y-8">
@@ -282,23 +282,23 @@ export function Editor({ laneId, handle, initial, version: v0, published }: { la
         <div>
           <Editable as="h1" className="mast t-mast block" value={doc.name} label="Shop name" onChange={(v) => change((x) => (x.name = v || x.name))} />
           <Editable as="p" className="sign mt-1 block text-2xl text-[var(--lane-a)]" value={doc.nameHi ?? ""} label="Hindi name" onChange={(v) => change((x) => (x.nameHi = v || undefined))} />
-          {!doc.nameHi && <p className="mono text-xs text-[var(--muted)]">↑ Hindi naam ke liye upar tap karo</p>}
+          {!doc.nameHi && <p className="text-sm text-[var(--muted)]">Tap above to add your name in Hindi (optional).</p>}
           <Editable as="p" multiline className="mt-3 block text-lg" value={doc.tagline} ph={ph("tagline")} label="Tagline" onChange={(v) => change((x) => ((x.tagline = v), unph(x, "tagline")))} />
           <p className="mono mt-2 text-sm text-[var(--muted)]">
-            Shehar: <Editable value={doc.city || "…"} label="City" onChange={(v) => change((x) => (x.city = v === "…" ? "" : v))} />
+            City: <Editable value={doc.city || "…"} label="City" onChange={(v) => change((x) => (x.city = v === "…" ? "" : v))} />
           </p>
         </div>
       </div>
 
       <section>
-        <h2 className="sign text-2xl">Makaan (buildings)</h2>
-        <p className="text-sm text-[var(--muted)]">Tap to add or remove. Order = street order.</p>
+        <h2 className="sign text-2xl">Pages</h2>
+        <p className="text-sm text-[var(--muted)]">Tap to add or remove a page. They show in this order.</p>
         <div className="mt-2 flex flex-wrap gap-2">
           {SCENES.map((s) => {
             const on = doc.scenes.includes(s);
             return (
               <button key={s} type="button" className="btn" aria-pressed={on} onClick={() => change((x) => (x.scenes = on ? x.scenes.filter((y) => y !== s) : [...x.scenes, s]))}>
-                {SCENE_META[s].name}
+                {SCENE_NAME[s]}
               </button>
             );
           })}
@@ -377,7 +377,7 @@ export function Editor({ laneId, handle, initial, version: v0, published }: { la
 
       {doc.scenes.includes("loft") && (
         <section>
-          <h2 className="sign text-2xl">Loft: kahani</h2>
+          <h2 className="sign text-2xl">About: your story</h2>
           <Editable as="p" multiline className="mt-1 block" value={doc.loft.story} ph={ph("loft.story")} label="Story" onChange={(v) => change((x) => ((x.loft.story = v), unph(x, "loft.story")))} />
           <ol className={`mt-2 list-decimal pl-6 ${ph("loft.steps") ? "dashed-ph" : ""}`}>
             {doc.loft.steps.map((s, i) => (
@@ -386,7 +386,7 @@ export function Editor({ laneId, handle, initial, version: v0, published }: { la
               </li>
             ))}
           </ol>
-          <button type="button" className="btn mt-1" onClick={() => change((x) => x.loft.steps.push("Agla kadam"))}>
+          <button type="button" className="btn mt-1" onClick={() => change((x) => x.loft.steps.push("Next step"))}>
             + Step
           </button>
         </section>
@@ -395,18 +395,18 @@ export function Editor({ laneId, handle, initial, version: v0, published }: { la
       <section className="grid gap-4 md:grid-cols-2">
         {doc.scenes.includes("postbox") && (
           <div>
-            <h3 className="sign text-xl">Postbox pitch</h3>
-            <Editable as="p" multiline className="block" value={doc.postbox.pitch} ph={ph("postbox.pitch")} label="Postbox pitch" onChange={(v) => change((x) => ((x.postbox.pitch = v), unph(x, "postbox.pitch")))} />
+            <h3 className="sign text-xl">Email updates page</h3>
+            <Editable as="p" multiline className="block" value={doc.postbox.pitch} ph={ph("postbox.pitch")} label="Email updates intro" onChange={(v) => change((x) => ((x.postbox.pitch = v), unph(x, "postbox.pitch")))} />
           </div>
         )}
         {doc.scenes.includes("counter") && (
           <div>
-            <h3 className="sign text-xl">Counter pitch</h3>
-            <Editable as="p" multiline className="block" value={doc.counter.pitch} label="Counter pitch" onChange={(v) => change((x) => (x.counter.pitch = v))} />
+            <h3 className="sign text-xl">Bookings or questions page</h3>
+            <Editable as="p" multiline className="block" value={doc.counter.pitch} label="Bookings or questions intro" onChange={(v) => change((x) => (x.counter.pitch = v))} />
             <div className="mt-1 flex gap-1">
               {(["booking", "enquiry"] as const).map((m) => (
                 <button key={m} type="button" className="btn" aria-pressed={doc.counterMode === m} onClick={() => change((x) => (x.counterMode = m))}>
-                  {m === "booking" ? "Booking mode" : "Enquiry mode"}
+                  {m === "booking" ? "Take bookings" : "Take questions"}
                 </button>
               ))}
             </div>
@@ -414,39 +414,39 @@ export function Editor({ laneId, handle, initial, version: v0, published }: { la
         )}
         {doc.scenes.includes("menu") && (
           <div>
-            <h3 className="sign text-xl">Menu board</h3>
-            <Editable as="p" multiline className="block" value={doc.menu.pitch} label="Menu pitch" onChange={(v) => change((x) => (x.menu.pitch = v))} />
+            <h3 className="sign text-xl">Orders page</h3>
+            <Editable as="p" multiline className="block" value={doc.menu.pitch} label="Orders intro" onChange={(v) => change((x) => (x.menu.pitch = v))} />
             <Editable as="p" className="mono block text-sm" value={doc.menu.pickupNote} label="Pickup note" onChange={(v) => change((x) => (x.menu.pickupNote = v))} />
           </div>
         )}
         {doc.scenes.includes("rooftop") && (
           <div>
-            <h3 className="sign text-xl">Rooftop</h3>
-            <Editable as="p" multiline className="block" value={doc.rooftop.note} ph={ph("rooftop.note")} label="Rooftop note" onChange={(v) => change((x) => ((x.rooftop.note = v), unph(x, "rooftop.note")))} />
+            <h3 className="sign text-xl">Contact page</h3>
+            <Editable as="p" multiline className="block" value={doc.rooftop.note} ph={ph("rooftop.note")} label="Contact note" onChange={(v) => change((x) => ((x.rooftop.note = v), unph(x, "rooftop.note")))} />
             <p className="mono text-sm">
               Address: <Editable value={doc.contact.address || "…"} label="Address" onChange={(v) => change((x) => (x.contact.address = v === "…" ? undefined : v))} />
             </p>
             <div className="mt-2 rounded border border-dashed border-[var(--line)] p-2">
               {doc.contact.mapPin ? (
-                <p className="mono text-xs">
-                  Dukaan ka pin laga hai: {pinText(doc.contact.mapPin)}
-                  {doc.contact.mapPin.note && <span className="block">Pehchaan: {doc.contact.mapPin.note}</span>}
+                <p className="text-sm">
+                  Your location is on the map: {pinText(doc.contact.mapPin)}
+                  {doc.contact.mapPin.note && <span className="block">Landmark: {doc.contact.mapPin.note}</span>}
                 </p>
               ) : (
-                <p className="mono text-xs text-[var(--sindoor)]">Pin nahi laga: visitors ko sirf mohalla dikhta hai, aapka darwaza nahi.</p>
+                <p className="text-sm text-[var(--sindoor-ink)]">No map location yet: customers see only your area, not your door.</p>
               )}
               <button type="button" className="btn mt-1" onClick={() => setPinOpen(true)}>
-                {doc.contact.mapPin ? "Pin badlo" : "Dukaan ka pin lagao"}
+                {doc.contact.mapPin ? "Move the map pin" : "Put your shop on the map"}
               </button>
             </div>
           </div>
         )}
         {doc.scenes.includes("notice") && (
           <div>
-            <h3 className="sign text-xl">Noticeboard</h3>
-            <Editable as="p" multiline className="block" value={doc.notice.pitch} label="Noticeboard pitch" onChange={(v) => change((x) => (x.notice.pitch = v))} />
-            <a className="mono text-sm underline" href={`/studio/${laneId}/settings#notes`}>
-              Links settings mein
+            <h3 className="sign text-xl">Links page</h3>
+            <Editable as="p" multiline className="block" value={doc.notice.pitch} label="Links intro" onChange={(v) => change((x) => (x.notice.pitch = v))} />
+            <a className="text-sm underline" href={`/studio/${laneId}/settings#notes`}>
+              Edit your links in Settings
             </a>
           </div>
         )}
@@ -467,9 +467,9 @@ export function Editor({ laneId, handle, initial, version: v0, published }: { la
             <circle cx="13" cy="7" r="1.5" fill="currentColor" />
             <circle cx="7" cy="13" r="1.5" fill="currentColor" />
           </svg>
-          Reroll (R)
+          New drawing (R)
         </button>
-        <button type="button" className="btn" onClick={undo} disabled={!past.length} title="Ctrl+Z, U" aria-label={`Undo${past.length ? `, ${past.length} baaki` : ""}`}>
+        <button type="button" className="btn" onClick={undo} disabled={!past.length} title="Ctrl+Z, U" aria-label={`Undo${past.length ? `, ${past.length} left` : ""}`}>
           <Scrawl />
           Undo
         </button>
@@ -478,10 +478,10 @@ export function Editor({ laneId, handle, initial, version: v0, published }: { la
           Redo
         </button>
         <button type="button" className="btn" aria-pressed={phone} onClick={() => setPhone(!phone)}>
-          {phone ? "Phone 360" : "Desktop"}
+          Phone view
         </button>
-        <button type="button" className="btn" onClick={() => setPalette(true)}>
-          Ctrl+K
+        <button type="button" className="btn" onClick={() => setPalette(true)} title="Ctrl+K">
+          More actions
         </button>
         <span className="mono ml-auto flex items-center gap-2 text-xs" role="status">
           <span className="inline-block size-3 rounded-full ring-2 ring-[#1e1b18]" style={{ background: save === "saved" ? "var(--mint-enamel)" : save === "saving" ? "var(--haldi)" : "var(--sindoor)" }} aria-hidden="true" />
@@ -494,7 +494,7 @@ export function Editor({ laneId, handle, initial, version: v0, published }: { la
 
       {conflict && (
         <div className="mb-4 flex flex-wrap items-center gap-2 rounded-md border-2 border-[var(--sindoor)] p-3" role="alert">
-          <span>Doosre tab mein badla hai.</span>
+          <span>This website was changed in another tab.</span>
           <button
             className="btn"
             onClick={() => {
@@ -505,7 +505,7 @@ export function Editor({ laneId, handle, initial, version: v0, published }: { la
               setSave("saved");
             }}
           >
-            Unka rakho (use theirs)
+            Use the other tab's version
           </button>
           <button
             className="btn"
@@ -515,7 +515,7 @@ export function Editor({ laneId, handle, initial, version: v0, published }: { la
               persist(true);
             }}
           >
-            Mera rakho (keep mine)
+            Keep mine
           </button>
         </div>
       )}
@@ -524,21 +524,21 @@ export function Editor({ laneId, handle, initial, version: v0, published }: { la
           {pubMsg}{" "}
           {pubMsg.startsWith("Live") && (
             <a className="underline" href={`/w/${handle}`} target="_blank" rel="noreferrer">
-              /w/{handle} kholo
+              Open /w/{handle}
             </a>
           )}
         </p>
       )}
-      {livePlaceholders(doc).length > 0 && <p className="mono mb-3 text-xs text-[var(--sindoor)]">{livePlaceholders(doc).length} starter text baaki (dashed outline). Publish se pehle badlo.</p>}
-      {!published && <p className="mono mb-3 text-xs">Abhi draft hai. Publish karte hi /w/{handle} live hoga.</p>}
+      {livePlaceholders(doc).length > 0 && <p className="mb-3 text-sm text-[var(--sindoor-ink)]">{livePlaceholders(doc).length} starter {livePlaceholders(doc).length === 1 ? "text is" : "texts are"} left (dashed outline). Change them before you publish.</p>}
+      {!published && <p className="mb-3 text-sm">This is a draft. When you publish, /w/{handle} goes live.</p>}
 
       <div className="grid gap-6 lg:grid-cols-[1fr_260px]">
         <div className={phone ? "mx-auto w-[360px] max-w-full overflow-hidden rounded-[28px] border-[10px] border-[#1e1b18] p-3" : ""}>{preview}</div>
 
         {/* DNA panel with brass pins */}
         <aside className="lg:sticky lg:top-32 lg:self-start">
-          <h2 className="sign text-xl">Lane DNA</h2>
-          <p className="text-xs text-[var(--muted)]">Pin a choice so reroll keeps it. Focus a row and press P.</p>
+          <h2 className="sign text-xl">Drawing details</h2>
+          <p className="text-sm text-[var(--muted)]">Pin a choice to keep it when you draw again. Focus a row and press P.</p>
           <ul className="mt-2 space-y-1">
             {(DNA_KEYS.filter((k) => DNA_LABELS[k] || k.startsWith("v_")) as DnaKey[])
               .filter((k) => !k.startsWith("v_") || k === "v_gate" || doc.scenes.includes(k.slice(2) as SceneSlug))
@@ -547,7 +547,7 @@ export function Editor({ laneId, handle, initial, version: v0, published }: { la
                 return (
                   <li key={k}>
                     <button type="button" className="flex min-h-11 w-full items-center justify-between gap-2 rounded border border-[var(--line)] px-2 text-left text-sm" onFocus={() => setFocusKey(k)} onMouseEnter={() => setFocusKey(k)} onClick={() => togglePin(k)} aria-pressed={pinned}>
-                      <span>{DNA_LABELS[k] ?? `${SCENE_META[k.slice(2) as SceneSlug]?.name ?? k} facade`}</span>
+                      <span>{DNA_LABELS[k] ?? `${SCENE_NAME[k.slice(2) as SceneSlug] ?? k} drawing`}</span>
                       <span className="mono flex items-center gap-1 text-xs">
                         {d.raw[k] + 1}
                         <span className="inline-block size-3.5 rounded-full border border-[#7a5414]" style={{ background: pinned ? "#c9962e" : "transparent" }} aria-label={pinned ? "pinned" : "not pinned"} />
@@ -557,10 +557,10 @@ export function Editor({ laneId, handle, initial, version: v0, published }: { la
                 );
               })}
           </ul>
-          <h3 className="sign mt-4 text-lg">Filmstrip</h3>
+          <h3 className="sign mt-4 text-lg">Earlier drawings</h3>
           <div className="no-scrollbar mt-1 flex gap-2 overflow-x-auto pb-1" data-noswipe>
             {rolls.map((s) => (
-              <button key={s} type="button" className="row-in w-[66px] shrink-0 rounded border-2 p-0.5" style={{ ...(triadVars(dna(s, doc.pins).palette) as React.CSSProperties), borderColor: s === doc.seed ? "var(--marigold)" : "var(--line)" }} onClick={() => change((x) => (x.seed = s))} aria-label="Jump to this roll">
+              <button key={s} type="button" className="row-in w-[66px] shrink-0 rounded border-2 p-0.5" style={{ ...(triadVars(dna(s, doc.pins).palette) as React.CSSProperties), borderColor: s === doc.seed ? "var(--marigold)" : "var(--line)" }} onClick={() => change((x) => (x.seed = s))} aria-label="Use this drawing">
                 <Facade scene="gate" ctx={{ dna: dna(s, doc.pins), name: doc.name, seed: s }} />
               </button>
             ))}
@@ -596,7 +596,7 @@ export function Editor({ laneId, handle, initial, version: v0, published }: { la
               }}
             />
             <ul id="palette-list" role="listbox" className="mt-2 max-h-72 overflow-y-auto">
-              {shown.length === 0 && <li className="mono px-2 py-3 text-sm text-[#4a4038]">Aisa koi kaam nahi. &quot;add&quot;, &quot;publish&quot; ya &quot;preview&quot; likho.</li>}
+              {shown.length === 0 && <li className="px-2 py-3 text-sm text-[#4a4038]">No command found. Try &quot;add&quot;, &quot;publish&quot; or &quot;preview&quot;.</li>}
               {shown.map((c, i) => (
                 <li key={c.k} id={`cmd-${i}`} role="option" aria-selected={i === pi}>
                   <button
@@ -629,7 +629,7 @@ export function Editor({ laneId, handle, initial, version: v0, published }: { la
               else delete x.contact.mapPin;
             });
             setPinOpen(false);
-            setPubMsg(p ? "Pin draft mein laga. Publish karo to visitors ko dikhega." : "Pin hata diya (draft mein). Publish karo to live hoga.");
+            setPubMsg(p ? "Map pin saved in your draft. Publish to show it to customers." : "Map pin removed from your draft. Publish to make it live.");
           }}
         />
       )}
@@ -637,20 +637,20 @@ export function Editor({ laneId, handle, initial, version: v0, published }: { la
       {sheet && (
         <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-label="Publish">
           <div className="chit w-full max-w-md px-5 pb-5 pt-6 text-[#1e1b18]">
-            <p className="sign text-2xl">Publish karein?</p>
+            <p className="text-2xl font-semibold">Publish these changes?</p>
             <p className="mt-2">{sheet.summary}</p>
-            {sheet.placeholders.length > 0 && <p className="err mt-2">{sheet.placeholders.length} starter text abhi baaki hai: {sheet.placeholders.join(", ")}</p>}
+            {sheet.placeholders.length > 0 && <p className="err mt-2">Change the starter text first: {sheet.placeholders.join(", ")}</p>}
             <div className="mt-4 flex gap-2">
               <button className="cta" onClick={doPublish} disabled={sheet.placeholders.length > 0}>
-                Haan, live karo
+                Yes, publish
               </button>
               <button className="btn" onClick={() => setSheet(null)}>
-                Abhi nahi
+                Not now
               </button>
             </div>
             {sheet.versions.length > 0 && (
               <details className="mt-4">
-                <summary className="cursor-pointer text-sm font-semibold">Purane versions ({sheet.versions.length})</summary>
+                <summary className="cursor-pointer text-sm font-semibold">Earlier versions ({sheet.versions.length})</summary>
                 <ul className="mt-2 space-y-1 text-sm">
                   {sheet.versions.map((v) => (
                     <li key={v.id} className="flex items-center justify-between gap-2">

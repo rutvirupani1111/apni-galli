@@ -16,7 +16,7 @@ export const POST = route(async (req: Request) => {
   if (!pushPublicKey()) return json({ error: "Push is not set up on this server" }, 503);
   const b = await body(req, Sub);
   const desk = await deskFor(b.laneId);
-  if (!desk || desk.scope.kind !== "owner") return json({ error: "Login karo" }, 401);
+  if (!desk || desk.scope.kind !== "owner") return json({ error: "Please log in again." }, 401);
   const ownerId = desk.scope.ownerId;
   await desk.run((q) =>
     q.query(
@@ -32,7 +32,7 @@ export const POST = route(async (req: Request) => {
 export const DELETE = route(async (req: Request) => {
   const b = await body(req, Del);
   const desk = await deskFor(b.laneId);
-  if (!desk || desk.scope.kind !== "owner") return json({ error: "Login karo" }, 401);
+  if (!desk || desk.scope.kind !== "owner") return json({ error: "Please log in again." }, 401);
   await desk.run((q) => q.query("delete from push_subscriptions where endpoint = $1 and lane_id = $2", [b.endpoint, b.laneId]));
   return json({ ok: true });
 });

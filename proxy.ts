@@ -27,10 +27,10 @@ async function isSuspended(handle: string): Promise<boolean> {
   }
 }
 
-const NOTICE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Yeh galli band hai</title>
+const NOTICE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>This website is not available</title>
 <style>body{margin:0;background:#fff4e0;color:#1e1b18;font:16px/1.55 system-ui,sans-serif}main{max-width:36rem;margin:0 auto;padding:4rem 1rem}h1{font:400 2.4rem/1.05 Georgia,serif;margin:0}p{margin:1rem 0 0}a{color:inherit}
 @media (prefers-color-scheme:dark){body{background:#17131c;color:#f7ebd6}}</style></head>
-<body><main><h1>Yeh galli band hai</h1><p>This lane has been suspended after a report, so it is not shown. If you own it, write to the Apni Galli team from your account email.</p><p><a href="/">Apni Galli</a> · <a href="/privacy">Privacy</a></p></main></body></html>`;
+<body><main><h1>This website is not available</h1><p>It has been taken down after a report. If you own it, write to the Apni Galli team from your account email.</p><p><a href="/">Apni Galli</a> · <a href="/privacy">Privacy</a></p></main></body></html>`;
 
 export async function proxy(req: NextRequest) {
   const handle = req.nextUrl.pathname.split("/")[2]?.toLowerCase();

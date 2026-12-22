@@ -1,7 +1,7 @@
 // Server pieces shared by every building of a lane.
 import type { ReactNode } from "react";
 import { dna, type AnyScene, type Dna } from "@/lib/dna";
-import { SCENE_META } from "@/lib/doc";
+import { sceneInfo } from "@/lib/doc";
 import type { PublicLane } from "@/lib/lane";
 import { Facade } from "@/components/art/facades";
 import { BrassToken, Clothesline, CoverMotif, Kite, PillarBox, Signboard, Toran, WaterTank } from "@/components/art/kit";
@@ -16,16 +16,17 @@ export function sceneOrder(lane: PublicLane): AnyScene[] {
   return ["gate", ...lane.doc.scenes];
 }
 
-export function FacadeFor({ lane, scene, className, label, bare }: { lane: PublicLane; scene: AnyScene; className?: string; label?: string; bare?: boolean }) {
+/** The drawing of a page's building. Decoration only: it never carries a label or a control. */
+export function FacadeFor({ lane, scene, className, bare }: { lane: PublicLane; scene: AnyScene; className?: string; bare?: boolean }) {
   const d = laneDna(lane);
   const st = computeStatus({ tz: lane.tz, hours: lane.hours, closures: lane.closures }, new Date());
-  const art = <Facade scene={scene} className={className} label={label} ctx={{ dna: d, name: lane.doc.name, hi: lane.doc.nameHi, seed: lane.doc.seed, open: st.open }} />;
+  const art = <Facade scene={scene} className={className} ctx={{ dna: d, name: lane.doc.name, hi: lane.doc.nameHi, seed: lane.doc.seed, open: st.open }} />;
   // bare: a copy of the art (the Rooftop map marker) that must not take part in the walk between buildings
   if (bare) return art;
   // data-facade: the element a walking door grows into (a view-transition shared element)
   return (
-    <div data-facade={scene}>
-      <Facade scene={scene} className={className} label={label} ctx={{ dna: d, name: lane.doc.name, hi: lane.doc.nameHi, seed: lane.doc.seed, open: st.open }} />
+    <div data-facade={scene} aria-hidden="true">
+      {art}
     </div>
   );
 }
@@ -101,33 +102,33 @@ export const SCENE_ICON: Record<AnyScene, ReactNode> = {
   ),
 };
 
-/** Five letters or fewer, so every building on the phone plate has a readable name under its icon. */
-const PLATE_SHORT: Record<string, string> = { gate: "Gate", window: "Khidki", counter: "Slot", menu: "Menu", postbox: "Daak", notice: "Notes", loft: "Loft", rooftop: "Chhat", map: "Naksha" };
-
+/** The nav: one plain label per page, the same at every width. */
 export function plateItems(lane: PublicLane) {
-  return sceneOrder(lane).map((s) => ({ scene: s, label: SCENE_META[s].name.split(" ").slice(-1)[0], short: PLATE_SHORT[s], icon: SCENE_ICON[s] }));
+  const modes = { counterMode: lane.doc.counterMode, menuMode: lane.doc.menuMode, trade: lane.trade };
+  return sceneOrder(lane).map((s) => ({ scene: s, label: sceneInfo(s, modes).label, icon: SCENE_ICON[s] }));
 }
 
-/** Cover-line text for a building, as of render; the island replaces it with live numbers. */
+/** A short live-ish line for a page, as of render; the island replaces it with live numbers. */
 export function coverLine(lane: PublicLane, s: AnyScene): string {
   const st = computeStatus({ tz: lane.tz, hours: lane.hours, closures: lane.closures }, new Date());
+  const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
   switch (s) {
     case "gate":
       return st.short;
     case "counter":
-      return lane.services.length ? `${lane.services.length} service${lane.services.length > 1 ? "s" : ""}` : "Chit bhejo";
+      return lane.services.length && lane.doc.counterMode === "booking" ? "Choose a time" : "Ask a question";
     case "menu":
-      return lane.menu[0] ? `${lane.menu[0].name.en}: ${rupees(lane.menu[0].price_paise)}` : "Menu";
+      return lane.menu[0] ? `${lane.menu[0].name.en}, ${rupees(lane.menu[0].price_paise)}` : "Order";
     case "window":
-      return `${lane.doc.window.items.length} cover${lane.doc.window.items.length === 1 ? "" : "s"}`;
+      return n(lane.doc.window.items.length, "piece", "pieces");
     case "postbox":
-      return "Postcard mangao";
+      return "Get email updates";
     case "notice":
-      return `${lane.notes.length} note${lane.notes.length === 1 ? "" : "s"}`;
+      return n(lane.notes.length, "link", "links");
     case "loft":
-      return "Kahani";
+      return "Our story";
     case "rooftop":
-      return lane.doc.city || "Pata";
+      return lane.doc.city || "Address and map";
   }
 }
 
@@ -207,9 +208,7 @@ export function Door({ scene, label }: { scene: AnyScene; label: string }) {
         <path d="M30 150l8-26M90 150l-8-26" stroke="#6b4a1c" strokeWidth="4" />
         <rect x="18" y="38" width="84" height="92" rx="2" fill="#6b4a1c" />
         <rect x="23" y="43" width="74" height="82" fill="#24302b" />
-        <text x="60" y="58" textAnchor="middle" style={{ fontFamily: "var(--f-mono)", fontSize: 8 }} fill="#fff4e0">
-          AAJ KA MENU
-        </text>
+        <path d="M40 55h40" stroke="#fff4e0" strokeWidth="2.4" strokeLinecap="round" opacity=".9" />
         {[72, 86, 100, 114].map((y, i) => (
           <g key={y}>
             <path d={`M30 ${y}h${28 - (i % 2) * 8}`} stroke="#fff4e0" strokeWidth="1.6" strokeLinecap="round" opacity=".85" />
@@ -273,7 +272,7 @@ export function Door({ scene, label }: { scene: AnyScene; label: string }) {
     ),
   };
   return (
-    <svg viewBox="0 0 120 160" className="h-full w-full" aria-hidden="true">
+    <svg viewBox="0 0 120 160" preserveAspectRatio="xMidYMid slice" className="h-full w-full" aria-hidden="true">
       <rect width="120" height="160" style={{ fill: "var(--plaster)" }} />
       {body[scene]}
       <rect y="150" width="120" height="10" fill="#8d877b" />

@@ -124,7 +124,7 @@ export async function applyOps(q: Q, scope: Scope, ops: Op[]) {
     try {
       // the op id is claimed first; a replay finds it taken and returns the stored result
       const lane = await laneOf(q, op, scope.laneIds, demo);
-      if (!lane) throw new Error("Yeh entry nahi mili");
+      if (!lane) throw new Error("That item no longer exists.");
       const claim = await q.query("insert into galla_ops (op_id, owner_id) values ($1, $2) on conflict (op_id) do nothing returning op_id", [op.op_id, lane.owner_id]);
       if (!claim.length) {
         await q.query("release savepoint op");

@@ -33,23 +33,23 @@ export const POST = route(async (req: Request) => {
   const b = await body(req, B);
   let owner = await currentOwner();
   if (!owner) {
-    if (!b.account) throw new HttpError(401, "account", "Email aur password chahiye");
-    if (!(await take(`signup:${await ipHash(clientIp(req))}`, 8, 3600))) throw new HttpError(429, "rate", "Bahut koshish. Baad mein try karo.");
+    if (!b.account) throw new HttpError(401, "account", "Please enter your email and a password.");
+    if (!(await take(`signup:${await ipHash(clientIp(req))}`, 8, 3600))) throw new HttpError(429, "rate", "Too many tries. Please try again later.");
     const a = b.account;
     if (a.mode === "signup") {
       const hash = await hashPassword(a.password);
       const r = await withSystem((q) => q.query<{ id: string; email: string }>("insert into owners (email, password_hash) values ($1,$2) on conflict do nothing returning id, email", [a.email, hash]));
-      if (!r[0]) throw new HttpError(409, "exists", "Is email se account hai. Login chuno.");
+      if (!r[0]) throw new HttpError(409, "exists", "There is already an account with this email. Choose \"I have an account\".");
       owner = { id: r[0].id, email: r[0].email, display_name: null };
     } else {
       const r = await withSystem((q) => q.query<{ id: string; email: string; password_hash: string; is_demo: boolean }>("select id, email, password_hash, is_demo from owners where lower(email) = $1", [a.email]));
-      if (!r[0] || r[0].is_demo || !(await checkPassword(a.password, r[0].password_hash))) throw new HttpError(401, "login", "Email ya password galat");
+      if (!r[0] || r[0].is_demo || !(await checkPassword(a.password, r[0].password_hash))) throw new HttpError(401, "login", "The email or password is wrong.");
       owner = { id: r[0].id, email: r[0].email, display_name: null };
     }
     await createSession(owner.id);
   }
   const mine = await withSystem((q) => q.query<{ n: number }>("select count(*)::int as n from lanes where owner_id = $1", [owner!.id]));
-  if (mine[0].n >= 5) throw new HttpError(400, "limit", "Ek account mein 5 galliyan tak");
+  if (mine[0].n >= 5) throw new HttpError(400, "limit", "One account can have up to 5 websites.");
   let remixedFrom: string | null = null;
   let scenes: (typeof SCENES)[number][] | undefined;
   if (b.remix) {

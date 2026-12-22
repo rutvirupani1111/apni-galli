@@ -3,9 +3,15 @@ import { currentOwner } from "@/lib/auth";
 import { withSystem } from "@/lib/db";
 import type { LaneDoc } from "@/lib/doc";
 import { PehlaKadam } from "@/components/studio/PehlaKadam";
+import { baseUrl } from "@/lib/url";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Pehla Kadam: apni galli banao", robots: { index: false } };
+export const metadata: Metadata = {
+  title: "Make your free website",
+  description: "Answer four short questions and your website is ready: bookings, orders, questions and one inbox.",
+  robots: { index: false },
+  openGraph: { title: "Make your free website | Apni Galli", description: "Answer four short questions and your website is ready.", images: ["/opengraph-image"] },
+};
 
 export default async function Try({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
@@ -18,12 +24,20 @@ export default async function Try({ searchParams }: { searchParams: Promise<Reco
   return (
     <main className="min-h-dvh px-4 py-6 sm:px-8">
       <header className="mb-6 flex items-center justify-between">
-        <a href="/" className="sign inline-flex min-h-11 items-center rounded border-2 border-[#1e1b18] bg-[var(--rani)] px-3 py-1 text-xl text-[#fff4e0]" style={{ boxShadow: "var(--shadow-paper-sm)" }}>
+        <a href="/" className="sign inline-flex min-h-11 items-center rounded border-2 border-[#1e1b18] name-plate px-3 py-1 text-xl" style={{ boxShadow: "var(--shadow-paper-sm)" }}>
           Apni Galli
         </a>
-        <span className="mono text-xs text-[var(--muted)]">{me ? me.email : <a href="/login?next=/try" className="tap underline">Login</a>}</span>
+        <span className="min-w-0 truncate text-sm text-[var(--muted)]">
+          {me ? (
+            me.email
+          ) : (
+            <a href="/login?next=/try" className="tap underline">
+              Log in
+            </a>
+          )}
+        </span>
       </header>
-      <PehlaKadam loggedIn={!!me} remix={remix} />
+      <PehlaKadam loggedIn={!!me} remix={remix} host={new URL(baseUrl()).host} />
     </main>
   );
 }

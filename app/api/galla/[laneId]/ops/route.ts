@@ -18,7 +18,7 @@ const B = z.object({ ops: z.array(Op).min(1).max(50) });
 export const POST = route(async (req: Request, { params }: { params: Promise<{ laneId: string }> }) => {
   const { laneId } = await params;
   const desk = await deskFor(laneId);
-  if (!desk) return json({ error: "Login karo" }, 401);
+  if (!desk) return json({ error: "Please log in again." }, 401);
   const b = await body(req, B);
   const results = await desk.run((q) => applyOps(q, desk.scope, b.ops));
   // a decline or restore can change stock or free slots on the public lane

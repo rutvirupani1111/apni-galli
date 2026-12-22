@@ -28,12 +28,12 @@ export async function sourceBuilding(handle: string, scene: string) {
 
 export async function remixBuilding(ownerId: string, laneId: string, fromHandle: string, scene: string) {
   const src = await sourceBuilding(fromHandle, scene);
-  if (!src) throw new HttpError(404, "no_building", "Yeh building ab nahi mili");
+  if (!src) throw new HttpError(404, "no_building", "That page no longer exists.");
   return withOwner(ownerId, async (q) => {
     const rows = await q.query<{ id: string; draft: LaneDoc; handle: string }>("select id, draft, handle from lanes where id = $1 for update", [laneId]);
     const lane = rows[0];
-    if (!lane) throw new HttpError(404, "no_lane", "Yeh galli aapki nahi hai");
-    if (lane.handle === src.lane.handle) throw new HttpError(400, "same_lane", "Yeh building pehle se isi galli mein hai");
+    if (!lane) throw new HttpError(404, "no_lane", "That website is not yours.");
+    if (lane.handle === src.lane.handle) throw new HttpError(400, "same_lane", "That page is already part of this website.");
     const doc = lane.draft;
     const key = `v_${src.scene}` as DnaKey;
     const pins = { ...doc.pins, [key]: src.variant };

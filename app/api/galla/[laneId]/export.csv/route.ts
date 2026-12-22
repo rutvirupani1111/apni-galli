@@ -12,7 +12,7 @@ const cell = (v: unknown) => {
 export async function GET(req: Request, { params }: { params: Promise<{ laneId: string }> }) {
   const { laneId } = await params;
   const desk = await deskFor(laneId);
-  if (!desk) return new Response("Login karo", { status: 401 });
+  if (!desk) return new Response("Please log in again.", { status: 401 });
   const u = new URL(req.url).searchParams;
   const out = await desk.run((q) => feed(q, desk.scope, { type: u.get("type") ?? "", status: u.get("status") ?? "", q: u.get("q") ?? "", day: (u.get("day") ?? "") as "" }));
   const rows = [["type", "status", "created_at", "name", "contact", "detail", "total_rupees", "when"].join(",")];

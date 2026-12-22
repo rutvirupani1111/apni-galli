@@ -1,5 +1,5 @@
 "use client";
-// The live map behind "Raasta dekho". Loaded with next/dynamic only after the tap; MapLibre itself and its CSS
+// The live map behind "Show the map". Loaded with next/dynamic only after the tap; MapLibre itself and its CSS
 // come in through loadMaplibre(). Any failure (no WebGL2, a GPUInitializationError, the worker or the tiles not
 // loading within 15 seconds) hands back to RaastaMap, which shows the painted card with the same buttons.
 import { useEffect, useRef } from "react";
@@ -52,7 +52,7 @@ export default function RaastaCanvas({ pin, name, makeMarker, onReady, onFail }:
             cooperativeGestures: true,
             renderWorldCopies: false,
             attributionControl: { compact: false },
-            locale: { ...MAP_LOCALE, "Map.Title": `${name}: naksha`, "Marker.Title": `${name} ka darwaza` },
+            locale: { ...MAP_LOCALE, "Map.Title": `Map to ${name}`, "Marker.Title": `${name}` },
           });
         } catch (e) {
           return fail(e instanceof ml.GPUInitializationError ? "gpu" : "init");
@@ -97,8 +97,8 @@ export default function RaastaCanvas({ pin, name, makeMarker, onReady, onFail }:
   return (
     <div className="absolute inset-0">
       <div ref={box} className="absolute inset-0" />
-      <button type="button" className="btn absolute bottom-9 left-2 z-10 !min-h-10 text-xs" onClick={() => map.current?.easeTo({ center: [pin.lon, pin.lat], zoom: 17, duration: 450 })}>
-        Darwaze pe wapas
+      <button type="button" className="btn absolute bottom-9 left-2 z-10 text-sm" onClick={() => map.current?.easeTo({ center: [pin.lon, pin.lat], zoom: 17, duration: 450 })}>
+        Back to the shop
       </button>
     </div>
   );

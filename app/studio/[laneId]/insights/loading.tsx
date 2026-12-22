@@ -1,7 +1,7 @@
 // The street strip and the table, as empty shapes, while the numbers are summed.
 export default function Loading() {
   return (
-    <div aria-busy="true" aria-label="Hisaab jod rahe hain">
+    <div aria-busy="true" aria-label="Loading your numbers">
       <h1 className="mast text-4xl">Insights</h1>
       <div className="mt-2 flex gap-2">
         <span className="btn">7 din</span>

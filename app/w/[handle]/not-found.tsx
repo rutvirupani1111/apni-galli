@@ -1,6 +1,6 @@
 import { Lost } from "@/components/lane/Lost";
 
-// A lane that does not exist, or a building or cover that is not on this lane.
+// A shop that does not exist, or a page the shop does not have.
 export default function LaneNotFound() {
-  return <Lost title="Yeh galli nahi mili" line="Is naam ki galli nahi hai, ya yeh makaan is galli mein nahi hai. Spelling ek baar dekh lo, ya Galli wall se dhundo." />;
+  return <Lost line="There is no shop at this address, or the shop does not have this page. Please check the spelling of the link." />;
 }

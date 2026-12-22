@@ -5,7 +5,7 @@ import { withOwner } from "@/lib/db";
 export async function GET(_req: Request, { params }: { params: Promise<{ laneId: string }> }) {
   const { laneId } = await params;
   const own = await ownLane(laneId);
-  if (!own) return new Response("Login karo", { status: 401 });
+  if (!own) return new Response("Please log in again.", { status: 401 });
   const out = await withOwner(own.owner.id, async (q) => {
     const one = (sql: string) => q.query(sql, [laneId]);
     return {

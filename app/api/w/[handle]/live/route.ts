@@ -24,13 +24,20 @@ export const GET = route(async (req: Request, { params }: { params: Promise<{ ha
     const today = localDate(now, lane.tz);
     const day = dayParam && /^\d{4}-\d{2}-\d{2}$/.test(dayParam) ? dayParam : today;
     let freeToday: number | null = null;
+    let todayTotal: number | null = null;
+    let nextFree: string | null = null;
     const svc = (await q.query<ServiceRow>("select * from services where lane_id = $1 and active order by sort, minutes limit 1", [lane.id]))[0];
     const sid = lane.is_demo ? await demoSid(false) : null;
     if (svc) {
+      // one read covers today and the next 14 days, so "Next free" costs no extra round trips
       const from = new Date(zonedToUtc(today, 0, lane.tz).getTime() - 6 * 3600000);
-      const to = new Date(zonedToUtc(addDays(today, 1), 0, lane.tz).getTime() + 6 * 3600000);
+      const to = new Date(zonedToUtc(addDays(today, 15), 0, lane.tz).getTime() + 6 * 3600000);
       const taken = await takenFor(q, svc.resource_id, from, to, bookingScope(lane, sid));
       freeToday = generateSlots(h, svc, today, now, taken).length;
+      todayTotal = generateSlots(h, svc, today, now, []).length;
+      if (freeToday === 0) {
+        for (let i = 1; i <= 14 && !nextFree; i++) nextFree = generateSlots(h, svc, addDays(today, i), now, taken)[0]?.start ?? null;
+      }
     }
     const stock: Record<string, number> = {};
     const capped = await q.query<{ id: string; daily_cap: number }>("select id, daily_cap from menu_items where lane_id = $1 and active and daily_cap is not null", [lane.id]);
@@ -51,7 +58,7 @@ export const GET = route(async (req: Request, { params }: { params: Promise<{ ha
         for (const it of capped) stock[it.id] = it.daily_cap - (sold.find((x) => x.item_id === it.id)?.sold ?? 0);
       }
     }
-    return { demo: lane.is_demo, body: { status: { open: st.open, line: st.line, short: st.short, reason: st.reason }, freeToday, stock, day, asof: now.toISOString() } };
+    return { demo: lane.is_demo, body: { status: { open: st.open, line: st.line, short: st.short, reason: st.reason }, freeToday, todayTotal, nextFree, stock, day, asof: now.toISOString() } };
   });
   if (!res) return json({ error: MSG.noShop, code: "no_lane" }, 404);
   const out = res.body;

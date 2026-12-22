@@ -27,8 +27,8 @@ export default async function Unsub({ params }: { params: Promise<{ token: strin
   const name = p && p.a === "unsub" && /^[0-9a-f-]{36}$/.test(p.s) ? await unsub(p.s) : null;
   return (
     <main className="mx-auto max-w-md px-4 py-16">
-      <h1 className="mast t-mast">{name ? "Ho gaya" : "Link galat hai"}</h1>
-      <p className="mt-3">{name ? `${name} ke postcards ab nahi aayenge.` : "Yeh unsubscribe link sahi nahi hai."}</p>
+      <h1 className="mast t-mast">{name ? "You are unsubscribed" : "This link does not work"}</h1>
+      <p className="mt-3">{name ? `You will not get any more emails from ${name}.` : "This unsubscribe link is not complete. Please use the link in your latest email."}</p>
     </main>
   );
 }

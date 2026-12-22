@@ -59,18 +59,18 @@ export default function PinPicker({ initial, query, onSave, onClose }: { initial
   const search = async (text: string, first = false) => {
     if (!text.trim() || busy) return;
     setBusy(true);
-    setMsg("Dhoondh rahe hain…");
+    setMsg("Searching…");
     try {
       const hit = await lookup(text.trim());
       if (!hit) {
-        setMsg(first ? "Mohalla nahi mila. Naksha kheech ke apni jagah pe aao, ya upar naam badal ke dhoondho." : "Yeh jagah nahi mili. Thoda alag likh ke dekho, jaise 'Paldi, Ahmedabad'.");
+        setMsg(first ? "Your area was not found. Drag the map to your place, or change the search text above." : "That place was not found. Try writing it a little differently, for example 'Paldi, Ahmedabad'.");
         return;
       }
-      setMsg("Mohalla mil gaya. Ab pin ko apne darwaze tak le jao.");
+      setMsg("Found your area. Now drag the pin to your door.");
       map.current?.jumpTo({ center: [hit.lon, hit.lat], zoom: 16 });
       if (!moved || !spot) place(hit, false);
     } catch {
-      setMsg("Network nahi hai. Naksha kheech ke jagah dhoondho.");
+      setMsg("No internet connection. Drag the map to find your place.");
     } finally {
       setBusy(false);
     }
@@ -102,7 +102,7 @@ export default function PinPicker({ initial, query, onSave, onClose }: { initial
             fadeDuration: 0,
             pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
             attributionControl: { compact: true },
-            locale: { ...MAP_LOCALE, "Marker.Title": "Dukaan ka pin" },
+            locale: { ...MAP_LOCALE, "Marker.Title": "Your shop" },
           });
         } catch {
           setMode("manual");
@@ -128,7 +128,7 @@ export default function PinPicker({ initial, query, onSave, onClose }: { initial
           place({ lat: e.lngLat.lat, lon: e.lngLat.lng }, true);
         });
         m.on("error", () => {
-          if (!m.loaded()) setMsg("Naksha poora nahi aaya. Network dekho, ya neeche numbers se pin lagao.");
+          if (!m.loaded()) setMsg("The map did not load fully. Check your connection, or type the location numbers below.");
         });
         m.once("load", () => {
           if (!alive) return;
@@ -183,9 +183,9 @@ export default function PinPicker({ initial, query, onSave, onClose }: { initial
       <div ref={dialog} tabIndex={-1} className="flex max-h-[100dvh] w-full max-w-2xl flex-col gap-3 overflow-y-auto rounded-t-md border-2 border-[var(--soot)] bg-[var(--chalk)] p-4 outline-none sm:rounded-md sm:p-5" style={{ boxShadow: "var(--shadow-paper)" }}>
         <div>
           <h2 id="pin-title" className="sign text-2xl">
-            Dukaan ka pin lagao
+            Put your shop on the map
           </h2>
-          <p className="text-sm">Naksha aapke mohalle pe khulta hai. Pin ko apne darwaze tak kheecho, ya naksha pe darwaze ki jagah tap karo. Visitors ko yahi jagah aur aapki pehchaan dikhegi.</p>
+          <p className="text-sm">The map opens at your area. Drag the pin to your door, or tap the map where your door is. Customers see this spot and your landmark.</p>
         </div>
         <form
           className="flex gap-2"
@@ -212,46 +212,46 @@ export default function PinPicker({ initial, query, onSave, onClose }: { initial
             <div ref={box} className="absolute inset-0" />
             {mode === "loading" && (
               <p role="status" className="mono absolute inset-0 grid place-items-center text-sm">
-                Naksha bichha rahe hain…
+                Loading the map…
               </p>
             )}
           </div>
         ) : (
           <div className="rounded-md border-2 border-dashed border-[var(--soot)] p-3 text-sm">
-            <p className="font-semibold">Is browser mein naksha nahi chal raha (WebGL2 nahi mila).</p>
-            <p className="mt-1">Google Maps mein apni dukaan ki jagah pe ungli dabake rakho. Upar jo numbers aate hain (jaise 23.022505, 72.571362), unhe yahan chipkao.</p>
+            <p className="font-semibold">The map cannot run in this browser.</p>
+            <p className="mt-1">In Google Maps, press and hold on your shop. Copy the numbers that appear at the top (like 23.022505, 72.571362) and paste them here.</p>
           </div>
         )}
         <div className="flex flex-wrap items-end gap-2">
           <label className="min-w-0 flex-1 text-sm">
-            Pin ki jagah (numbers)
+            Location (numbers)
             <input className="input mono w-full" value={typed} onChange={(e) => fromTyped(e.target.value)} placeholder="23.022505, 72.571362" inputMode="decimal" />
           </label>
           {mode === "map" && (
             <button type="button" className="btn" onClick={centre}>
-              Naksha ke beech pe pin
+              Put the pin in the middle of the map
             </button>
           )}
         </div>
         <label className="text-sm">
-          Pehchaan (landmark), visitors ko signboard pe dikhegi
-          <input className="input w-full" value={note} onChange={(e) => setNote(e.target.value.slice(0, 80))} maxLength={80} placeholder="Hanuman mandir ke saamne, neeli gate" />
+          Landmark that customers will see
+          <input className="input w-full" value={note} onChange={(e) => setNote(e.target.value.slice(0, 80))} maxLength={80} placeholder="Opposite the Hanuman temple, blue gate" />
         </label>
-        {spot && !moved && <p className="mono text-xs text-[var(--sindoor)]">Pin abhi mohalle ke beech mein hai. Use apne darwaze tak le jao, phir pakka karo.</p>}
+        {spot && !moved && <p className="text-sm text-[var(--sindoor-ink)]">The pin is in the middle of your area. Move it to your door, then save it.</p>}
         <div className="flex flex-wrap gap-2">
           <button type="button" className="cta" disabled={!canSave} onClick={() => spot && onSave({ lat: spot.lat, lon: spot.lon, ...(note.trim() ? { note: note.trim() } : {}) })}>
-            Yeh pin pakka karo
+            Save this location
           </button>
           {initial && (
             <button type="button" className="btn" onClick={() => onSave(undefined)}>
-              Pin hatao
+              Remove the pin
             </button>
           )}
           <button type="button" className="btn" onClick={onClose}>
-            Band karo
+            Close
           </button>
         </div>
-        <p className="text-xs text-[var(--muted)]">Pakka karne ke baad Publish karo, tab visitors ko dikhega. Naksha: OpenFreeMap, OpenStreetMap ka data.</p>
+        <p className="text-sm text-[var(--muted)]">After you save it, publish your website so customers see it. Map: OpenFreeMap, with OpenStreetMap data.</p>
       </div>
     </div>
   );

@@ -1,29 +1,42 @@
 "use client";
-// The Galla, the owner's front desk. One merged inbox; every action applies on screen at once, goes into an
+// The inbox (the owner's front desk, "Galla" in the code). One merged inbox; every action applies on screen at once, goes into an
 // IndexedDB outbox with an op id, shows a 5-second undo, and flushes to the server in a batch when the undo
 // window closes. The server applies each op id once. The Hisaab counts come from the same query as the list.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { EmptyDesk } from "./EmptyDesk";
 import { RowsSkeleton } from "./Skeleton";
+import { fmtDate, tzLabel } from "@/lib/time";
+import { UNPAID_HOURS } from "@/lib/orderrules";
 
 type Item = { type: "chit" | "booking" | "subscriber"; id: string; lane_id: string; status: string; at: string; updated_at: string; data: Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
 type Hisaab = { bookings_today: number; unanswered: number; to_prepare: number; paid_today: number; to_confirm: number; needs_you: number };
 
 // Each Hisaab number opens exactly the rows it counts: the server filters the list with the same predicate.
 const TILES: { label: string; key: keyof Hisaab; view: string }[] = [
-  { label: "Aaj ki bookings", key: "bookings_today", view: "bk_today" },
-  { label: "Bina jawab chits", key: "unanswered", view: "unanswered" },
-  { label: "Orders banane hain", key: "to_prepare", view: "prepare" },
-  { label: "UPI mila (aaj)", key: "paid_today", view: "paid_today" },
+  { label: "Today's bookings", key: "bookings_today", view: "bk_today" },
+  { label: "Unanswered questions", key: "unanswered", view: "unanswered" },
+  { label: "Orders to make", key: "to_prepare", view: "prepare" },
+  { label: "Paid today", key: "paid_today", view: "paid_today" },
 ];
-const VIEW_LABEL: Record<string, string> = { bk_today: "Aaj ki bookings", unanswered: "Bina jawab chits", prepare: "Orders banane hain", paid_today: "UPI mila (aaj)", needs_you: "Aapka intezaar" };
+const VIEW_LABEL: Record<string, string> = { bk_today: "Today's bookings", unanswered: "Unanswered questions", prepare: "Orders to make", paid_today: "Paid today", needs_you: "Waiting for you", to_confirm: "To confirm" };
 // a row that an action closes leaves the open views at once (undo brings it back)
 const CLOSED = new Set(["archived", "done", "declined", "cancelled", "unsubscribed"]);
 type Op = { op_id: string; kind: string; type: Item["type"]; id: string; payload?: Record<string, string>; prev: string; at: number; label: string };
 
 const rs = (p: number) => "₹" + (p / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
-const when = (iso: string) => new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(new Date(iso));
+/** "12 Dec, 5:30 pm" in the shop's zone, with the zone named when this device is somewhere else. */
+function when(iso: string, tz: string) {
+  const d = new Date(iso);
+  const day = new Intl.DateTimeFormat("en-GB", { timeZone: tz, day: "numeric", month: "short" }).format(d);
+  const t = new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" }).format(d).replace(" AM", " am").replace(" PM", " pm");
+  let here = tz;
+  try {
+    here = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  } catch {}
+  const same = here === tz || (/^Asia\/(Kolkata|Calcutta)$/.test(here) && /^Asia\/(Kolkata|Calcutta)$/.test(tz));
+  return `${day}, ${t}${same ? "" : ` ${tzLabel(tz)}`}`;
+}
 const newId = () => (crypto.randomUUID?.() ?? Math.random().toString(36).slice(2) + Date.now()).replace(/-/g, "");
 
 /* --- tiny IndexedDB outbox (falls back to memory) --- */
@@ -63,6 +76,18 @@ function isOpenOrder(it: Item) {
   return it.type === "chit" && it.data.kind === "order" && ["new", "read", "replied"].includes(it.status) && !it.data.paid_at;
 }
 
+/** "Expires in 1 h 40 min": how long an open order has before it is cancelled and its stock goes back. */
+function expiresIn(it: Item, demo: boolean): string | null {
+  if (!isOpenOrder(it)) return null;
+  const ms = new Date(it.at).getTime() + (demo ? UNPAID_HOURS.demo : UNPAID_HOURS.real) * 3600000 - Date.now();
+  if (!Number.isFinite(ms)) return null;
+  if (ms <= 60000) return "Expires in under a minute";
+  const min = Math.floor(ms / 60000);
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return `Expires in ${h ? `${h} h` : ""}${h && m ? " " : ""}${m ? `${m} min` : ""}`;
+}
+
 function nextStatus(it: Item, kind: string, payload?: Record<string, string>): string {
   if (kind === "read") return it.status === "new" ? "read" : it.status;
   // mirrors lib/galla.ts: a reply moves only an enquiry to replied, never an order
@@ -78,27 +103,52 @@ function nextStatus(it: Item, kind: string, payload?: Record<string, string>): s
   return it.status;
 }
 
-const TYPE_LABEL = { chit: "Chit", booking: "Booking", subscriber: "Subscriber" };
-// chit field keys from the kit schemas, in the words the owner reads them
+const TYPE_LABEL = { chit: "Question", booking: "Booking", subscriber: "Sign-up" };
+// form field keys from the starter forms, in the words the owner reads them
 const FIELD_NAMES: Record<string, string> = {
-  name: "Naam", contact: "WhatsApp ya email", event_date: "Date", hands: "Kitne haath", venue: "Venue", style: "Style",
-  budget: "Budget", deadline: "Deadline", count: "Kitne log", date: "Kab chahiye", kind: "Kaisa shoot", level: "Class",
-  msg: "Message", piece: "Piece",
+  name: "Name", contact: "WhatsApp or email", event_date: "Date", hands: "Hands", venue: "Venue", style: "Style",
+  budget: "Budget", deadline: "Deadline", count: "How many", date: "Needed on", kind: "Type of shoot", level: "Level",
+  msg: "Message", piece: "Piece", about: "About", note: "Note",
 };
-const PRESETS = ["Us din full hai", "Yeh hum nahi banate", "Address bahar hai"];
+const PRESETS = ["We are fully booked that day", "We do not make this", "That address is outside our area"];
+/** Status words the owner reads. */
+const STATUS_LABEL: Record<string, string> = {
+  new: "New", read: "Read", replied: "Replied", pending: "To confirm", confirmed: "Confirmed", paid: "Paid", done: "Done",
+  declined: "Declined", archived: "Archived", cancelled: "Cancelled", unsubscribed: "Unsubscribed",
+};
+function statusWord(it: Item) {
+  if (it.type === "subscriber") return it.status === "pending" ? "Not confirmed" : (STATUS_LABEL[it.status] ?? it.status);
+  return STATUS_LABEL[it.status] ?? it.status;
+}
+/** A date-only value ("2026-12-26") or an instant, as "Sat, 26 Dec". */
+const day = (d: unknown) => (typeof d === "string" && d ? fmtDate(d.slice(0, 10)) : "");
+const isDay = (v: unknown) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
+// the database keeps form fields in its own order; the owner reads them in this one
+const FIELD_ORDER = ["name", "contact", "event_date", "date", "deadline", "venue", "piece", "kind", "level", "style", "hands", "count", "budget", "about", "msg", "note"];
+function orderedFields(f: Record<string, unknown> | undefined): [string, unknown][] {
+  const rank = (k: string) => (FIELD_ORDER.indexOf(k) === -1 ? 99 : FIELD_ORDER.indexOf(k));
+  return Object.entries(f ?? {}).sort(([a], [b]) => rank(a) - rank(b));
+}
 
 function title(it: Item) {
   const d = it.data;
-  if (it.type === "chit") return String(d.fields?.name ?? "Visitor");
-  if (it.type === "booking") return String(d.name ?? "Visitor");
+  if (it.type === "chit") return String(d.fields?.name ?? "Customer");
+  if (it.type === "booking") return String(d.name ?? "Customer");
   return String(d.email);
 }
-function subline(it: Item) {
+function subline(it: Item, tz: string) {
   const d = it.data;
-  if (it.type === "chit" && d.kind === "order") return `${(d.lines ?? []).map((l: { qty: number; name: string }) => `${l.qty}× ${l.name}`).join(", ")} · ${rs(d.total ?? 0)} · pickup ${d.pickup_day}`;
-  if (it.type === "chit") return String(d.fields?.msg ?? d.fields?.about ?? Object.values(d.fields ?? {}).slice(2).join(" · "));
-  if (it.type === "booking") return `${d.service?.en} · ${when(d.start)}`;
-  return d.confirmed_at ? "Confirmed subscriber" : "Waiting for confirm click";
+  if (it.type === "chit" && d.kind === "order") return (d.lines ?? []).map((l: { qty: number; name: string }) => `${l.qty} × ${l.name}`).join(", ");
+  if (it.type === "chit")
+    return String(
+      d.fields?.msg ??
+        orderedFields(d.fields)
+          .filter(([k]) => k !== "name" && k !== "contact")
+          .map(([, v]) => (isDay(v) ? day(v) : String(v)))
+          .join(" · "),
+    );
+  if (it.type === "booking") return `${d.service?.en} · ${when(d.start, tz)}`;
+  return d.confirmed_at ? "Confirmed their sign-up" : "Has not confirmed yet";
 }
 const statusTone: Record<string, string> = {
   new: "var(--rani)",
@@ -132,6 +182,7 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
   const [views, setViews] = useState(initialViews ?? []);
   const [offline, setOffline] = useState(false);
   const [railOpen, setRailOpen] = useState(false);
+  const [tz, setTz] = useState("Asia/Kolkata");
   const etag = useRef<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const replyRef = useRef<HTMLTextAreaElement>(null);
@@ -160,6 +211,7 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
         setItems(local);
         setHisaab(j.hisaab);
         setTotal(typeof j.total === "number" ? j.total : null);
+        if (typeof j.tz === "string") setTz(j.tz);
       } catch {
         setOffline(true);
       }
@@ -205,7 +257,7 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
             setItems((xs) => xs?.map((x) => (x.id === op.id ? { ...x, status: op.prev } : x)) ?? null);
             setShakeId(op.id);
             window.setTimeout(() => setShakeId(null), 400);
-            setToast({ text: res.error ?? "Nahi hua", error: true });
+            setToast({ text: res.error ?? "That did not work. Please try again.", error: true });
           }
         }
       }
@@ -246,7 +298,7 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
       if ((kind === "confirm" && it.type === "booking") || kind === "paid") {
         if (!(document.documentElement.dataset.calm === "1" || matchMedia("(prefers-reduced-motion: reduce)").matches)) setCoin((c) => c + 1);
       }
-      if (!opts.quiet) setToast({ text: { read: "Padha", reply: "Jawab gaya", confirm: "Pakka", decline: "Mana kiya", paid: "Paisa mila", done: "Ho gaya", archive: "Archive", block: "Sender block", restore: "Wapas" }[kind] ?? kind, op });
+      if (!opts.quiet) setToast({ text: { read: "Marked read", reply: "Reply sent", confirm: "Confirmed", decline: "Declined", paid: "Marked paid", done: "Marked done", archive: isOpenOrder(it) ? "Declined" : "Archived", block: "Sender blocked", restore: "Restored" }[kind] ?? kind, op });
       scheduleFlush(opts.immediate ? 50 : 5000);
     },
     [desk, scheduleFlush],
@@ -260,7 +312,7 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
         if (toast?.op) {
           const it = items?.find((x) => x.id === toast.op!.id);
           if (it) act(it, "restore", { status: toast.op.prev }, { immediate: true, quiet: true });
-          setToast({ text: "Wapas kar diya" });
+          setToast({ text: "Undone" });
         }
         return;
       }
@@ -272,7 +324,7 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
         const it = items?.find((x) => x.id === target.id);
         if (it) act(it, "restore", { status: target.prev }, { immediate: true, quiet: true });
       }
-      setToast({ text: "Wapas kar diya" });
+      setToast({ text: "Undone" });
     },
     [act, items, toast],
   );
@@ -296,7 +348,7 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
     (it: Item) => {
       // shared element: the row's chit flies into the detail pane (View Transitions API where the browser has it)
       const calm = document.documentElement.dataset.calm === "1" || matchMedia("(prefers-reduced-motion: reduce)").matches;
-      const rowChit = document.querySelector<HTMLElement>(`[data-id="${it.id}"] .chit`);
+      const rowChit = document.querySelector<HTMLElement>(`[data-id="${it.id}"] .inbox-row`);
       const det = detailRef.current;
       const doc = document as Document & { startViewTransition?: (cb: () => void) => { finished: Promise<void> } };
       if (doc.startViewTransition && rowChit && det && !calm && it.id !== openId) {
@@ -395,7 +447,7 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
             const x = list.find((y) => y.id === id);
             if (x) act(x, "archive", undefined, { quiet: true });
           });
-          if (selected.size) setToast({ text: `${selected.size} archive kiye` });
+          if (selected.size) setToast({ text: `${selected.size} archived` });
           setSelected(new Set());
           return;
         case "u":
@@ -432,7 +484,7 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
   }, [cur]);
 
   const saveView = async () => {
-    const nm = window.prompt("View ka naam");
+    const nm = window.prompt("Name this view");
     if (!nm) return;
     const r = await fetch(`/api/galla/${desk}/views`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: nm, filter }) });
     if (r.ok) {
@@ -443,13 +495,8 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
 
   return (
     <div className="relative">
-      {demo && (
-        <p className="mono mb-3 rounded bg-[#1e1b18] px-3 py-2 text-xs text-[var(--haldi)]">
-          Demo Galla: sirf woh chits, bookings aur orders jo aapne demo galliyon pe bheje. Yahan se jawab do, phir apni chit ka link kholo.
-        </p>
-      )}
-      {/* Hisaab strip: each number is a door to exactly the rows it counts */}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-[repeat(4,1fr)_auto]" role="group" aria-label="Hisaab, aaj ke numbers. Number pe tap karo, wahi list khulegi.">
+      {/* the four counts: each one opens exactly the rows it counts */}
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-[repeat(4,1fr)_auto]" role="group" aria-label="Counts. Tap one to see those items.">
         {TILES.map((t) => {
           const on = filter.status === t.view;
           return (
@@ -461,15 +508,15 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
               style={{ boxShadow: on ? "inset 0 0 0 3px var(--lane-a), var(--shadow-paper-sm)" : "var(--shadow-paper-sm)" }}
               onClick={() => setFilter(on ? { type: "", status: "open", q: "", day: "" } : { type: "", status: t.view, q: "", day: "" })}
             >
-              <span className="mono block text-[0.7rem] uppercase">{t.label}</span>
-              <span className="mast block text-3xl leading-none">
+              <span className="block text-sm font-semibold leading-tight">{t.label}</span>
+              <span className="mt-1 block text-3xl font-semibold leading-none tabular-nums">
                 {hisaab ? hisaab[t.key] : <span className="skel inline-block h-7 w-8 align-middle" />}
                 {!hisaab && " "}
               </span>
             </button>
           );
         })}
-        <div className="relative col-span-2 flex items-end justify-center sm:col-span-1" aria-hidden="true">
+        <div className="relative hidden items-end justify-center sm:flex" aria-hidden="true">
           {/* the galla box: a coin drops into its slot when a booking is confirmed or an order is paid */}
           <svg key={`box-${coin}`} viewBox="0 0 70 56" className="relative z-[1] h-14 w-16" style={{ animation: coin ? "box-bump 700ms linear both" : undefined }}>
             <rect x="4" y="22" width="62" height="32" rx="3" fill="#7a3b1e" stroke="#1e1b18" strokeWidth="2" />
@@ -485,8 +532,8 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
         </div>
       </div>
       {hisaab && hisaab.needs_you > 0 && filter.status !== "needs_you" && (
-        <button type="button" className="mono mt-2 min-h-11 text-left text-sm underline decoration-2 underline-offset-4" onClick={() => setFilter({ type: "", status: "needs_you", q: "", day: "" })}>
-          {hisaab.needs_you} {hisaab.needs_you === 1 ? "cheez" : "cheezein"} aapka intezaar kar rahi {hisaab.needs_you === 1 ? "hai" : "hain"}: jawab ya pakka karna baaki
+        <button type="button" className="mt-2 min-h-11 text-left underline decoration-2 underline-offset-4" onClick={() => setFilter({ type: "", status: "needs_you", q: "", day: "" })}>
+          {hisaab.needs_you} {hisaab.needs_you === 1 ? "item needs" : "items need"} you: a reply or a confirmation
         </button>
       )}
 
@@ -494,7 +541,7 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
         {/* filter rail */}
         {/* phones: the list comes first; search stays on top and the rest of the rail folds away */}
         <div className="flex items-center gap-2 lg:hidden">
-          <input className="input" aria-label="Dhoondo: naam, phone, chit, item" placeholder="Dhoondo: naam, phone, chit" value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} />
+          <input className="input" type="search" aria-label="Search by name, phone, message or item" placeholder="Search" value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} />
           <button type="button" className="btn shrink-0" aria-expanded={railOpen} aria-controls="galla-rail" onClick={() => setRailOpen((o) => !o)}>
             Filter{[filter.type !== "", filter.status !== "open", filter.day !== ""].filter(Boolean).length ? ` (${[filter.type !== "", filter.status !== "open", filter.day !== ""].filter(Boolean).length})` : ""}
             <svg viewBox="0 0 12 8" className="size-3" style={{ transform: railOpen ? "rotate(180deg)" : undefined, transition: "transform 150ms" }} aria-hidden="true">
@@ -505,19 +552,19 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
         <aside id="galla-rail" className={`rail flex-col gap-3 self-start ${railOpen ? "flex" : "hidden"} lg:flex`} aria-label="Filters">
           <div>
             <label className="rail-h flex items-center justify-between" htmlFor="g-search">
-              <span>Dhoondo</span>
-              <kbd>/</kbd>
+              <span>Search</span>
+              <kbd className="kbd-only">/</kbd>
             </label>
-            <input id="g-search" ref={searchRef} className="input" placeholder="naam, phone, chit, item" value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} />
+            <input id="g-search" ref={searchRef} type="search" className="input" placeholder="Name, phone, message or item" value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} />
           </div>
           <div>
-            <p className="rail-h">Kya</p>
+            <p className="rail-h">Type</p>
             <div className="tabs" role="group" aria-label="Type">
               {[
-                ["", "Sab"],
-                ["chit", "Chits"],
+                ["", "All"],
+                ["chit", "Orders and questions"],
                 ["booking", "Bookings"],
-                ["subscriber", "Subs"],
+                ["subscriber", "Sign-ups"],
               ].map(([v, l]) => (
                 <button key={v} type="button" className="tab" aria-pressed={filter.type === v} onClick={() => setFilter({ ...filter, type: v })}>
                   {l}
@@ -526,15 +573,15 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
             </div>
           </div>
           <div>
-            <p className="rail-h">Haal</p>
+            <p className="rail-h">Status</p>
             <div className="tabs" role="group" aria-label="Status">
               {[
-                ["open", "Khule"],
-                ["new", "Naye"],
-                ["pending", "Pending"],
+                ["open", "Open"],
+                ["new", "New"],
+                ["to_confirm", "To confirm"],
                 ["paid", "Paid"],
-                ["archived", "Archive"],
-                ["", "Sab"],
+                ["archived", "Archived"],
+                ["", "All"],
               ].map(([v, l]) => (
                 <button key={v + l} type="button" className="tab" aria-pressed={filter.status === v} onClick={() => setFilter({ ...filter, status: v })}>
                   {l}
@@ -544,39 +591,39 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
           </div>
           <div>
             <p className="rail-h flex items-center justify-between">
-              <span>Kab</span>
-              <span className="flex gap-1">
+              <span>When</span>
+              <span className="kbd-only flex gap-1">
                 <kbd>G</kbd>
                 <kbd>T</kbd>
               </span>
             </p>
-            <div className="tabs" role="group" aria-label="Din">
+            <div className="tabs" role="group" aria-label="When">
               <button type="button" className="tab" aria-pressed={filter.day === ""} onClick={() => setFilter({ ...filter, day: "" })}>
-                Sab
+                Any time
               </button>
               <button type="button" className="tab" aria-pressed={filter.day === "today"} onClick={() => setFilter({ ...filter, day: filter.day === "today" ? "" : "today" })}>
-                Aaj
+                Today
               </button>
               <button type="button" className="tab" aria-pressed={filter.day === "week"} onClick={() => setFilter({ ...filter, day: filter.day === "week" ? "" : "week" })}>
-                7 din
+                Last 7 days
               </button>
             </div>
           </div>
           {!demo && (
             <div className="flex flex-col gap-1.5">
-              <p className="mono text-xs uppercase">Saved views</p>
+              <p className="rail-h">Saved views</p>
               {views.map((v) => (
                 <button key={v.id} type="button" className="btn justify-start" onClick={() => setFilter({ type: v.filter.type ?? "", status: v.filter.status ?? "", q: v.filter.q ?? "", day: v.filter.day ?? "" })}>
                   {v.name}
                 </button>
               ))}
               <button type="button" className="btn justify-start" onClick={saveView}>
-                + Is view ko save karo
+                + Save this view
               </button>
             </div>
           )}
           <a className="btn justify-start" href={`/api/galla/${desk}/export.csv?${qs}`}>
-            CSV export
+            Download CSV
           </a>
           <button type="button" className="kbd-only btn justify-between" onClick={() => setHelp(true)}>
             Shortcuts <kbd>?</kbd>
@@ -585,7 +632,7 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
           {(offline || pending.length > 0) && (
             <p className="flex items-center gap-2 text-xs" role="status">
               <span className="inline-block size-3 rounded-full bg-[var(--haldi)] ring-2 ring-[#1e1b18]" aria-hidden="true" />
-              {offline ? "Saved on phone, will sync" : `${pending.length} kaam bhejne baaki (undo ka mauka)`}
+              {offline ? "Saved on this device. It will sync when you are back online." : `${pending.length} ${pending.length === 1 ? "change" : "changes"} waiting to send. You can still undo.`}
             </p>
           )}
         </aside>
@@ -593,17 +640,17 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
         {/* list */}
         <section aria-label="Inbox" className={`min-w-0 ${items !== null && list.length === 0 ? "lg:col-span-2" : ""}`}>
           {hisaabView && items !== null && (
-            <p className="mono mb-2 flex flex-wrap items-center gap-2 text-xs uppercase">
-              <span className="rounded-sm bg-[#1e1b18] px-1.5 py-0.5 text-[var(--haldi)]">Hisaab: {hisaabView}</span>
+            <p className="mb-2 flex flex-wrap items-center gap-2 text-sm">
+              <span className="rounded-sm bg-[#1e1b18] px-1.5 py-0.5 font-semibold text-[#fff4e0]">{hisaabView}</span>
               <span>
-                {list.length} {total !== null && total > list.length ? `of ${total}` : ""} {list.length === 1 ? "row" : "rows"}
+                {list.length} {total !== null && total > list.length ? `of ${total}` : ""} {list.length === 1 ? "item" : "items"}
               </span>
               <button type="button" className="min-h-11 underline" onClick={() => setFilter({ type: "", status: "open", q: "", day: "" })}>
-                hatao
+                Show all open items
               </button>
             </p>
           )}
-          <ul className="flex flex-col gap-2" role="listbox" aria-label="Galla entries. J and K move, Enter opens." aria-busy={items === null}>
+          <ul className="flex flex-col gap-2" aria-label="Inbox" aria-busy={items === null}>
             {items === null && <RowsSkeleton />}
             {items !== null &&
               list.length === 0 &&
@@ -613,10 +660,10 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
                 </li>
               ) : (
                 <li className="desk-empty text-center">
-                  <p className="sign text-2xl">{hisaabView ? `${hisaabView}: abhi kuch nahi` : "Is filter mein kuch nahi"}</p>
-                  <p className="mt-1 text-[var(--muted)]">{filter.q ? `"${filter.q}" kahin nahi mila.` : hisaabView ? "Number zero hai, isliye list bhi khaali hai. Kuch aate hi yahan dikhega." : "Doosra haal ya din chuno, ya sab dekho."}</p>
+                  <p className="text-xl font-semibold">{hisaabView ? `${hisaabView}: nothing here` : "Nothing matches this filter"}</p>
+                  <p className="mt-1 text-[var(--muted)]">{filter.q ? `No results for "${filter.q}".` : hisaabView ? "When something arrives, it shows here." : "Choose another filter, or show everything."}</p>
                   <button type="button" className="btn mt-3" onClick={() => setFilter({ type: "", status: "open", q: "", day: "" })}>
-                    Filter hatao
+                    Clear filter
                   </button>
                 </li>
               ))}
@@ -624,6 +671,8 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
               <Row
                 key={it.id}
                 it={it}
+                tz={tz}
+                demo={!!demo}
                 i={i}
                 active={i === cur}
                 selected={selected.has(it.id)}
@@ -644,6 +693,7 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
           {opened ? (
             <Detail
               it={opened}
+              tz={tz}
               desk={desk}
               reply={reply}
               setReply={setReply}
@@ -658,17 +708,17 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
             />
           ) : (
             list.length > 0 && (
-              <div className="desk-empty hidden lg:block">
-                <p className="sign text-2xl">Koi chit kholo</p>
-                <p className="mt-1 text-[var(--muted)]">Mouse ki zaroorat nahi. Haath keyboard pe rakho:</p>
+              <div className="desk-empty kbd-only hidden lg:block">
+                <p className="text-xl font-semibold">Open an item to see it here</p>
+                <p className="mt-1 text-[var(--muted)]">You can also use the keyboard:</p>
                 <dl className="mt-4 grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2.5 text-sm">
                   {[
-                    [["J", "K"], "neeche, upar chalo"],
-                    [["Enter"], "kholo"],
-                    [["R"], "jawab likho, Ctrl+Enter se bhejo"],
-                    [["B"], "booking ya order pakka"],
-                    [["P"], "Paisa mila"],
-                    [["A"], "archive, U se wapas"],
+                    [["J", "K"], "next, previous"],
+                    [["Enter"], "open"],
+                    [["R"], "reply (Ctrl+Enter sends)"],
+                    [["B"], "confirm a booking or order"],
+                    [["P"], "mark paid"],
+                    [["A"], "archive (U undoes)"],
                   ].map(([keys, v]) => (
                     <div key={v as string} className="contents">
                       <dt className="flex gap-1">
@@ -687,9 +737,12 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
       </div>
 
       {declineFor && (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-label="Mana karne ki wajah">
-          <div className="chit w-full max-w-sm px-5 pb-5 pt-6 text-[#1e1b18]">
-            <p className="sign text-xl">Mana kyun?</p>
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-labelledby="decline-t">
+          <div className="w-full max-w-sm rounded-md border-2 border-[#1e1b18] bg-[var(--paper)] p-5 text-[#1e1b18]" style={{ boxShadow: "var(--shadow-paper)" }}>
+            <p id="decline-t" className="text-xl font-semibold">
+              Why are you declining?
+            </p>
+            <p className="mt-1 text-sm">The customer sees this reason on their page.</p>
             <div className="mt-3 flex flex-col gap-2">
               {PRESETS.map((p) => (
                 <button
@@ -711,10 +764,10 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
                   setDeclineFor(null);
                 }}
               >
-                Bina wajah
+                Decline without a reason
               </button>
               <button className="btn" onClick={() => setDeclineFor(null)}>
-                Ruko (Esc)
+                Cancel
               </button>
             </div>
           </div>
@@ -723,23 +776,23 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
 
       {help && (
         <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-label="Shortcuts" onClick={() => setHelp(false)}>
-          <div className="chit w-full max-w-md px-5 pb-5 pt-6 text-[#1e1b18]" onClick={(e) => e.stopPropagation()}>
-            <p className="sign text-xl">Galla shortcuts</p>
-            <dl className="mono mt-3 grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2 text-sm">
+          <div className="w-full max-w-md rounded-md border-2 border-[#1e1b18] bg-[var(--paper)] p-5 text-[#1e1b18]" style={{ boxShadow: "var(--shadow-paper)" }} onClick={(e) => e.stopPropagation()}>
+            <p className="text-xl font-semibold">Keyboard shortcuts</p>
+            <dl className="mt-3 grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2 text-sm">
               {[
-                ["J / K", "neeche / upar"],
-                ["Enter", "kholo"],
-                ["R", "jawab (Ctrl+Enter bhejo)"],
-                ["B", "booking ya order pakka"],
-                ["D", "mana karo"],
-                ["P", "Paisa mila"],
+                ["J / K", "next / previous"],
+                ["Enter", "open"],
+                ["R", "reply (Ctrl+Enter sends)"],
+                ["B", "confirm a booking or order"],
+                ["D", "decline"],
+                ["P", "mark paid"],
                 ["A", "archive"],
                 ["U, Ctrl+Z", "undo"],
                 ["X", "select"],
-                ["Shift+A", "selected archive"],
+                ["Shift+A", "archive selected"],
                 ["/", "search"],
-                ["G then T", "aaj"],
-                ["?", "yeh card"],
+                ["G then T", "today"],
+                ["?", "this list"],
               ].map(([k, v]) => (
                 <div key={k} className="contents">
                   <dt className="flex flex-wrap gap-1">
@@ -752,7 +805,7 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
               ))}
             </dl>
             <button className="btn mt-4" onClick={() => setHelp(false)}>
-              Band (Esc)
+              Close
             </button>
           </div>
         </div>
@@ -762,8 +815,8 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
         <div className="fixed bottom-4 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-md border-2 border-[#1e1b18] px-4 py-2" role="status" style={{ background: toast.error ? "var(--sindoor)" : "#1e1b18", color: "#fff4e0", animation: "plane-land 250ms var(--spring-ui) both" }}>
           <span>{toast.text}</span>
           {toast.op && !toast.error && (
-            <button className="mono min-h-11 px-2 text-[var(--haldi)] underline" onClick={() => undo(toast.op)}>
-              Undo (U)
+            <button className="min-h-11 px-2 font-semibold text-[var(--haldi)] underline" onClick={() => undo(toast.op)}>
+              Undo
             </button>
           )}
         </div>
@@ -772,11 +825,16 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
   );
 }
 
-function Row({ it, i, active, selected, shake, onClick, onPrimary, onArchive }: { it: Item; i: number; active: boolean; selected: boolean; shake: boolean; onClick: () => void; onPrimary: () => void; onArchive: () => void }) {
+function Row({ it, tz, demo, i, active, selected, shake, onClick, onPrimary, onArchive }: { it: Item; tz: string; demo: boolean; i: number; active: boolean; selected: boolean; shake: boolean; onClick: () => void; onPrimary: () => void; onArchive: () => void }) {
   const [dx, setDx] = useState(0);
   const [fly, setFly] = useState(0);
   const start = useRef<{ x: number; y: number } | null>(null);
-  const canPrimary = (it.type === "booking" && it.status === "pending") || (it.type === "chit" && (it.status === "new" || (it.data.kind === "order" && it.status === "read")));
+  const order = it.type === "chit" && it.data.kind === "order";
+  const canPrimary = (it.type === "booking" && it.status === "pending") || (it.type === "chit" && (it.status === "new" || (order && it.status === "read")));
+  const primaryLabel = it.type === "chit" && !order ? "Mark read" : "Confirm";
+  // an order nobody confirmed or paid is declined when it is closed, so its stock goes back
+  const closeLabel = isOpenOrder(it) ? "Decline" : "Archive";
+  const expiry = expiresIn(it, demo);
   // past 80 px the card keeps going off the edge, then the action lands; short of it, it springs back
   const release = () => {
     const calm = document.documentElement.dataset.calm === "1" || matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -794,14 +852,14 @@ function Row({ it, i, active, selected, shake, onClick, onPrimary, onArchive }: 
       calm ? 0 : 180,
     );
   };
-  const edge = dx > 0 ? (it.type === "chit" && it.data.kind !== "order" ? "Padha" : "Pakka") : "Archive";
+  const edge = dx > 0 ? primaryLabel : closeLabel;
+  const d = it.data;
   return (
     <li
       data-row={i}
       data-id={it.id}
-      role="option"
-      aria-selected={active}
-      className={`row-in relative overflow-hidden ${shake ? "shake" : ""}`}
+      aria-current={active ? "true" : undefined}
+      className={`row-in relative overflow-hidden rounded-md ${shake ? "shake" : ""}`}
       style={{ animationDelay: `${Math.min(i, 8) * 30}ms` }}
       onTouchStart={(e) => (start.current = { x: e.touches[0].clientX, y: e.touches[0].clientY })}
       onTouchMove={(e) => {
@@ -819,113 +877,119 @@ function Row({ it, i, active, selected, shake, onClick, onPrimary, onArchive }: 
     >
       {dx !== 0 && (
         <div
-          className={`mono absolute inset-0 flex items-center px-4 text-sm uppercase text-[#1e1b18] ${dx > 0 ? "justify-start" : "justify-end"}`}
-          style={{ background: dx > 0 ? "var(--mint-enamel)" : "var(--tin)", boxShadow: `inset ${dx > 0 ? 6 : -6}px 0 0 ${dx > 0 ? "var(--peacock)" : "#77736b"}` }}
+          className={`absolute inset-0 flex items-center px-4 text-sm font-semibold text-[#1e1b18] ${dx > 0 ? "justify-start" : "justify-end"}`}
+          style={{ background: dx > 0 ? "var(--mint-enamel)" : "var(--tin)" }}
           aria-hidden="true"
         >
-          <span style={{ opacity: Math.min(1, Math.abs(dx) / 80), transform: `scale(${Math.abs(dx) > 80 ? 1.08 : 1})`, transition: "transform 120ms" }}>{edge}</span>
+          <span style={{ opacity: Math.min(1, Math.abs(dx) / 80) }}>{edge}</span>
         </div>
       )}
       <div
-        onClick={onClick}
-        className={`chit relative flex cursor-pointer gap-3 pb-3 pt-4 ${it.type === "booking" ? "stub px-6" : "px-4"}`}
+        className={`inbox-row relative rounded-md border-2 border-[#1e1b18] bg-[var(--paper)] px-3 py-2.5 text-[#1e1b18] sm:px-4`}
         style={{
           transform: fly ? `translateX(${fly * 110}%)` : `translateX(${dx}px)`,
           transition: fly ? "transform 180ms cubic-bezier(.5,0,.9,.4)" : dx === 0 ? "transform 330ms var(--spring-ui)" : "none",
           outline: active ? "3px solid var(--lane-a)" : undefined,
-          outlineOffset: -3,
-          opacity: it.status === "archived" ? 0.6 : 1,
+          outlineOffset: 1,
+          opacity: it.status === "archived" ? 0.65 : 1,
         }}
       >
-        {selected && <span className="absolute left-1 top-2 size-2.5 rounded-full bg-[var(--rani)]" aria-label="selected" />}
-        <div className="min-w-0 flex-1 text-[#1e1b18]">
-          <p className="flex items-center gap-2">
-            <span className="mono rounded-sm border border-[#1e1b18] px-1 text-[0.65rem] uppercase">{it.type === "chit" && it.data.kind === "order" ? "Order" : TYPE_LABEL[it.type]}</span>
-            <span className="truncate font-semibold">{title(it)}</span>
-          </p>
-          <p className="mt-0.5 truncate text-sm">{subline(it)}</p>
-          <p className="mono mt-1 text-[0.7rem] text-[#4a4038]">{when(it.at)}</p>
-        </div>
-        <div className="flex shrink-0 flex-col items-end gap-1.5">
-          <span className="rubber text-[#1e1b18]" style={{ background: `color-mix(in srgb, ${statusTone[it.status] ?? "var(--tin)"} 55%, transparent)` }}>
-            {it.status}
+        <button type="button" onClick={onClick} className="block w-full text-left" aria-label={`Open: ${title(it)}`}>
+          <span className="flex items-start justify-between gap-3">
+            <span className="flex min-w-0 items-center gap-2">
+              {selected && <span className="size-2.5 shrink-0 rounded-full bg-[var(--rani)]" aria-label="selected" />}
+              <span className="shrink-0 rounded-sm border border-[#1e1b18] px-1 text-xs">{order ? "Order" : TYPE_LABEL[it.type]}</span>
+              <span className="min-w-0 break-words font-semibold leading-snug">{title(it)}</span>
+            </span>
+            {order && <span className="shrink-0 font-semibold tabular-nums">{rs(d.total ?? 0)}</span>}
           </span>
-          <div className="flex gap-1">
+          <span className="mt-0.5 block truncate text-sm">{subline(it, tz)}</span>
+          {order && d.pickup_day && <span className="block text-sm">Pickup {day(d.pickup_day)}</span>}
+          {expiry && <span className="block text-sm font-semibold text-[var(--sindoor-ink)]">{expiry}</span>}
+        </button>
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+          <span className="flex items-center gap-2 text-xs text-[#4a4038]">
+            <span className="rubber text-[#1e1b18]" style={{ background: `color-mix(in srgb, ${statusTone[it.status] ?? "var(--tin)"} 45%, transparent)` }}>
+              {statusWord(it)}
+            </span>
+            {when(it.at, tz)}
+          </span>
+          <span className="flex gap-1">
             {canPrimary && (
               <button
                 type="button"
-                className="btn !min-h-11 !px-2"
+                className="btn"
                 onClick={(e) => {
                   e.stopPropagation();
                   onPrimary();
                 }}
               >
-                {it.type === "chit" && it.data.kind !== "order" ? "Padha" : "Pakka"}
+                {primaryLabel}
               </button>
             )}
-            {it.status !== "archived" && (
+            {it.status !== "archived" && !CLOSED.has(it.status) && (
               <button
                 type="button"
-                className="btn !min-h-11 !px-2"
-                aria-label="Archive"
+                className="btn"
                 onClick={(e) => {
                   e.stopPropagation();
                   onArchive();
                 }}
               >
-                <svg viewBox="0 0 20 20" className="size-4" aria-hidden="true"><path d="M3 5h14v3H3zM4.5 8h11v8h-11z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" /><path d="M8 11h4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
-                <span className="text-[0.7rem]">Archive</span>
+                {closeLabel}
               </button>
             )}
-          </div>
+          </span>
         </div>
       </div>
     </li>
   );
 }
 
-function Detail({ it, desk, reply, setReply, replyRef, onAct, sendReply }: { it: Item; desk: string; reply: string; setReply: (s: string) => void; replyRef: React.RefObject<HTMLTextAreaElement | null>; onAct: (k: string, p?: Record<string, string>) => void; sendReply: () => void }) {
+function Detail({ it, tz, desk, reply, setReply, replyRef, onAct, sendReply }: { it: Item; tz: string; desk: string; reply: string; setReply: (s: string) => void; replyRef: React.RefObject<HTMLTextAreaElement | null>; onAct: (k: string, p?: Record<string, string>) => void; sendReply: () => void }) {
   const d = it.data;
+  const order = it.type === "chit" && d.kind === "order";
+  const openOrder = isOpenOrder(it);
   return (
-    <article className="chit px-5 pb-5 pt-6 text-[#1e1b18]" style={{ animation: "plane-land 250ms var(--spring-ui) both" }} aria-live="polite">
+    <article className="rounded-md border-2 border-[#1e1b18] bg-[var(--paper)] p-5 text-[#1e1b18]" style={{ boxShadow: "var(--shadow-paper)", animation: "plane-land 250ms var(--spring-ui) both" }} aria-live="polite">
       <div className="flex items-start justify-between gap-2">
-        <div>
-          <p className="mono text-xs uppercase text-[#4a4038]">
-            {it.type === "chit" ? (d.kind === "order" ? "Order chit" : `Chit from ${d.scene}`) : TYPE_LABEL[it.type]} · {when(it.at)}
+        <div className="min-w-0">
+          <p className="text-sm text-[#4a4038]">
+            {it.type === "chit" ? (order ? "Order" : "Question") : TYPE_LABEL[it.type]} · {when(it.at, tz)} · {statusWord(it)}
           </p>
-          <h2 className="sign text-2xl">{title(it)}</h2>
+          <h2 className="break-words text-2xl font-semibold leading-tight">{title(it)}</h2>
         </div>
-        {d.paid_at && <span className="stamp stamp-in text-lg">चुकता</span>}
+        {d.paid_at && <span className="stamp stamp-in shrink-0 text-lg">PAID</span>}
       </div>
       {it.type === "chit" && (
         <>
-          {d.kind === "order" && (
-            <ul className="mono mt-3 space-y-0.5">
+          {order && (
+            <ul className="mt-3 space-y-0.5">
               {(d.lines ?? []).map((l: { qty: number; name: string; price_paise: number }, i: number) => (
-                <li key={i} className="flex justify-between">
+                <li key={i} className="flex justify-between gap-3">
                   <span>
                     {l.qty} × {l.name}
                   </span>
-                  <span>{rs(l.qty * l.price_paise)}</span>
+                  <span className="tabular-nums">{rs(l.qty * l.price_paise)}</span>
                 </li>
               ))}
-              <li className="flex justify-between border-t-2 border-dashed border-[#1e1b18] pt-1">
-                <span>TOTAL · pickup {d.pickup_day}</span>
-                <span>{rs(d.total ?? 0)}</span>
+              <li className="flex justify-between gap-3 border-t-2 border-dashed border-[#1e1b18] pt-1 font-semibold">
+                <span>Total · Pickup {day(d.pickup_day)}</span>
+                <span className="tabular-nums">{rs(d.total ?? 0)}</span>
               </li>
             </ul>
           )}
           <dl className="mt-3 space-y-1">
-            {Object.entries(d.fields ?? {}).map(([k, v]) => (
+            {orderedFields(d.fields).map(([k, v]) => (
               <div key={k} className="flex gap-2">
-                <dt className="mono shrink-0 text-xs uppercase text-[#4a4038]">{FIELD_NAMES[k] ?? k.replace(/_/g, " ")}</dt>
-                <dd className="hand break-words">{String(v)}</dd>
+                <dt className="shrink-0 font-semibold text-[#4a4038]">{FIELD_NAMES[k] ?? k.replace(/_/g, " ")}:</dt>
+                <dd className="min-w-0 break-words">{isDay(v) ? day(v) : String(v)}</dd>
               </div>
             ))}
           </dl>
           {d.has_file && (
             <a className="btn mt-2" href={`/api/galla/${desk}/file/${it.id}`} target="_blank" rel="noreferrer">
-              Attachment kholo
+              Open the attachment
             </a>
           )}
           {(d.replies ?? []).length > 0 && (
@@ -933,12 +997,13 @@ function Detail({ it, desk, reply, setReply, replyRef, onAct, sendReply }: { it:
               {d.replies.map((r: { body: string; at: string }, i: number) => (
                 <li key={i} className="rounded bg-[#1e1b18]/5 p-2 text-sm">
                   <p className="whitespace-pre-wrap">{r.body}</p>
+                  <p className="mt-1 text-xs text-[#4a4038]">Your reply · {when(r.at, tz)}</p>
                 </li>
               ))}
             </ul>
           )}
           <label className="lbl" htmlFor="g-reply">
-            Jawab <span className="kbd-hint">(R, Ctrl+Enter bhejo)</span>
+            Reply <span className="kbd-hint font-normal">(R, then Ctrl+Enter to send)</span>
           </label>
           <textarea
             id="g-reply"
@@ -954,92 +1019,102 @@ function Detail({ it, desk, reply, setReply, replyRef, onAct, sendReply }: { it:
               }
             }}
           />
+          <p className="mt-1 text-xs text-[#4a4038]">The customer sees your reply on their page.</p>
           <div className="mt-3 flex flex-wrap gap-2">
             <button className="cta" onClick={sendReply} disabled={!reply.trim()}>
-              Jawab bhejo
+              Send reply
             </button>
-            {d.kind === "order" && it.status !== "confirmed" && (
+            {order && ["new", "read", "replied"].includes(it.status) && (
               <button className="btn" onClick={() => onAct("confirm")}>
-                Pakka <span className="kbd-hint">(B)</span>
+                Confirm <span className="kbd-hint">(B)</span>
               </button>
             )}
-            {/* payment and "ho gaya" belong to orders; a question has neither */}
-            {d.kind === "order" && (
+            {/* payment and "done" belong to orders; a question has neither */}
+            {order && (
               <>
                 <button className="btn" onClick={() => onAct("paid")} disabled={!!d.paid_at}>
-                  Paisa mila <span className="kbd-hint">(P)</span>
+                  {d.paid_at ? "Paid" : "Mark paid"} <span className="kbd-hint">(P)</span>
                 </button>
-                <button className="btn" onClick={() => onAct("done")}>
-                  Ho gaya
-                </button>
+                {!["done", "declined"].includes(it.status) && (
+                  <button className="btn" onClick={() => onAct("done")}>
+                    Mark done
+                  </button>
+                )}
               </>
             )}
-            <button className="btn" onClick={() => onAct("decline")}>
-              Mana <span className="kbd-hint">(D)</span>
-            </button>
-            <button className="btn" onClick={() => onAct("archive")}>
-              Archive <span className="kbd-hint">(A)</span>
-            </button>
+            {it.status !== "declined" && (
+              <button className="btn" onClick={() => onAct("decline")}>
+                Decline <span className="kbd-hint">(D)</span>
+              </button>
+            )}
+            {!openOrder && it.status !== "archived" && (
+              <button className="btn" onClick={() => onAct("archive")}>
+                Archive <span className="kbd-hint">(A)</span>
+              </button>
+            )}
             <button className="btn" onClick={() => onAct("block")}>
-              Sender block
+              Block sender
             </button>
           </div>
-          <p className="mono mt-3 text-xs">
-            Visitor ka link:{" "}
-            <a className="underline" href={`/c/${d.token}`} target="_blank" rel="noreferrer">
-              /c/{String(d.token).slice(0, 8)}…
+          <p className="mt-3 text-sm">
+            <a className="tap underline" href={`/c/${d.token}`} target="_blank" rel="noreferrer">
+              Open the customer&apos;s page
             </a>
           </p>
         </>
       )}
       {it.type === "booking" && (
         <>
-          <p className="mono mt-3">
-            {d.service?.en} · {when(d.start)} · seat {d.seat}
+          <p className="mt-3 font-semibold">
+            {d.service?.en} · {when(d.start, tz)}
           </p>
-          <p className="mt-1">{d.contact}</p>
-          {d.note && <p className="hand mt-1">{d.note}</p>}
+          <p className="mt-1 break-words">{d.contact}</p>
+          {d.note && <p className="mt-1">Note: {d.note}</p>}
           <div className="mt-3 flex flex-wrap gap-2">
             {it.status === "pending" && (
               <button className="cta" onClick={() => onAct("confirm")}>
-                Pakka karo <span className="kbd-hint">(B)</span>
+                Confirm <span className="kbd-hint">(B)</span>
               </button>
             )}
             {["pending", "confirmed"].includes(it.status) && (
               <button className="btn" onClick={() => onAct("decline")}>
-                Mana <span className="kbd-hint">(D)</span>
+                Decline <span className="kbd-hint">(D)</span>
               </button>
             )}
             {it.status === "confirmed" && (
               <button className="btn" onClick={() => onAct("done")}>
-                Ho gaya
+                Mark done
               </button>
             )}
-            <button className="btn" onClick={() => onAct("archive")}>
-              Archive <span className="kbd-hint">(A)</span>
-            </button>
+            {it.status !== "archived" && (
+              <button className="btn" onClick={() => onAct("archive")}>
+                Archive <span className="kbd-hint">(A)</span>
+              </button>
+            )}
           </div>
-          <p className="mono mt-3 text-xs">
-            <a className="underline" href={`/c/${d.token}`} target="_blank" rel="noreferrer">
-              Visitor ka ticket
+          <p className="mt-3 text-sm">
+            <a className="tap underline" href={`/c/${d.token}`} target="_blank" rel="noreferrer">
+              Open the customer&apos;s booking
             </a>
           </p>
         </>
       )}
       {it.type === "subscriber" && (
         <>
-          <p className="mt-3">{d.email}</p>
-          <p className="mono text-xs">{d.confirmed_at ? `Confirmed ${when(d.confirmed_at)}` : "Confirm click ka intezaar"}</p>
-          <button className="btn mt-3" onClick={() => onAct("archive")}>
-            Archive <span className="kbd-hint">(A)</span>
-          </button>
+          <p className="mt-3 break-words">{d.email}</p>
+          <p className="text-sm">{d.confirmed_at ? `Confirmed ${when(d.confirmed_at, tz)}` : "Has not confirmed yet"}</p>
+          {it.status !== "archived" && (
+            <button className="btn mt-3" onClick={() => onAct("archive")}>
+              Archive <span className="kbd-hint">(A)</span>
+            </button>
+          )}
         </>
       )}
     </article>
   );
 }
 
-/** The ghanti: Web Push wakes this Galla on this device when a chit, booking or order lands. */
+/** Web Push: wakes this inbox on this device when a question, booking or order lands. */
 function PushToggle({ laneId }: { laneId: string }) {
   const [state, setState] = useState<"unknown" | "off" | "on" | "busy" | "blocked" | "unsupported" | "unset">("unknown");
   const [key, setKey] = useState<string | null>(null);
@@ -1088,11 +1163,11 @@ function PushToggle({ laneId }: { laneId: string }) {
       setState("off");
     }
   }
-  if (state === "unsupported") return <p className="text-xs text-[var(--muted)]">Is browser mein phone ghanti nahi chalti. Galla har 15 second mein khud dekhta hai.</p>;
-  if (state === "blocked") return <p className="text-xs text-[var(--muted)]">Notifications band hain. Browser settings mein is site ko allow karo.</p>;
+  if (state === "unsupported") return <p className="text-sm text-[var(--muted)]">This browser cannot show notifications. The inbox checks for new items every 15 seconds.</p>;
+  if (state === "blocked") return <p className="text-sm text-[var(--muted)]">Notifications are blocked. Allow them for this site in your browser settings.</p>;
   return (
     <button type="button" className="btn justify-start" aria-pressed={state === "on"} disabled={state === "busy"} onClick={toggle}>
-      {state === "on" ? "Ghanti on: is phone pe" : state === "busy" ? "Ruko..." : "Is phone pe ghanti bajao"}
+      {state === "on" ? "Notifications on for this device" : state === "busy" ? "Please wait…" : "Turn on notifications"}
     </button>
   );
 }

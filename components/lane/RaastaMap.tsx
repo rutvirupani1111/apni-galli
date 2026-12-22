@@ -1,6 +1,6 @@
 "use client";
 // The Rooftop map for a lane whose owner has pinned their door. Nothing map-related loads until the visitor
-// taps "Raasta dekho": no tiles, no MapLibre chunk, no geocoding (the owner placed the pin once, so visitors
+// taps "Show the map": no tiles, no MapLibre chunk, no geocoding (the owner placed the pin once, so visitors
 // never call Nominatim). Directions are plain links that hand over to Google Maps or the phone's map app, so
 // they work before the tap, without WebGL, and with the page's geolocation switched off.
 import dynamic from "next/dynamic";
@@ -56,7 +56,7 @@ function LandmarkSign({ name, note }: { name: string; note?: string }) {
   return (
     <div className="tin pointer-events-none absolute left-2 top-2 z-10 max-w-[78%] rounded-[4px] px-3 py-1.5" style={{ boxShadow: "var(--shadow-paper-sm)" }}>
       <p className="sign text-base leading-tight">{name}</p>
-      {note && <p className="text-[0.8rem] leading-snug">{note}</p>}
+      {note && <p className="text-sm leading-snug">{note}</p>}
     </div>
   );
 }
@@ -88,7 +88,7 @@ export function RaastaMap({ pin, name, handle, marker }: { pin: MapPin; name: st
       <div ref={tpl} hidden>
         {marker}
       </div>
-      <div ref={frame} tabIndex={-1} role="region" aria-label={`${name}: raasta`} className="map-frame relative h-72 overflow-hidden rounded-md border-2 border-[var(--soot)] outline-none sm:h-96" style={{ boxShadow: "var(--shadow-paper-sm)" }}>
+      <div ref={frame} tabIndex={-1} role="region" aria-label={`Map to ${name}`} className="map-frame relative h-72 overflow-hidden rounded-md border-2 border-[var(--soot)] outline-none sm:h-96" style={{ boxShadow: "var(--shadow-paper-sm)" }}>
         {(state === "idle" || state === "loading" || state === "fallback") && <PaintedStreets />}
         <LandmarkSign name={name} note={pin.note} />
         {(state === "loading" || state === "shown") && (
@@ -99,13 +99,13 @@ export function RaastaMap({ pin, name, handle, marker }: { pin: MapPin; name: st
         {state === "idle" && (
           <div className="absolute inset-0 grid place-items-center">
             <button type="button" className="cta" onClick={open}>
-              Raasta dekho
+              Show the map
             </button>
           </div>
         )}
         {state === "loading" && (
-          <p role="status" className="mono absolute inset-x-0 bottom-3 text-center text-xs">
-            Naksha bichha rahe hain…
+          <p role="status" className="absolute inset-x-0 bottom-3 text-center text-sm">
+            Loading the map…
           </p>
         )}
         {state === "fallback" && (
@@ -114,26 +114,26 @@ export function RaastaMap({ pin, name, handle, marker }: { pin: MapPin; name: st
             <div className="pointer-events-none absolute left-1/2 top-[62%] -translate-x-1/2 -translate-y-full" aria-hidden="true">
               {marker}
             </div>
-            <p role="status" className="mono absolute inset-x-2 bottom-2 rounded bg-[var(--chalk)] px-2 py-1 text-center text-xs" style={{ opacity: 0.94 }}>
-              Is phone pe naksha nahi khul paya. Neeche ke button se raasta milega.
+            <p role="status" className="absolute inset-x-2 bottom-2 rounded bg-[var(--chalk)] px-2 py-1 text-center text-sm" style={{ opacity: 0.94 }}>
+              The map could not open on this phone. Use the buttons below for directions.
             </p>
           </>
         )}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <a className="cta" href={links.google} target="_blank" rel="noreferrer" onClick={() => beacon(handle, "rooftop", "cta_click")}>
-          Google Maps mein raasta
+          Directions in Google Maps
         </a>
         {os !== "other" && (
           <a className="btn" href={os === "ios" ? links.apple : links.geo} onClick={() => beacon(handle, "rooftop", "cta_click")}>
-            Map app mein kholo
+            Open in your map app
           </a>
         )}
-        <a className="mono inline-flex min-h-11 items-center text-sm underline" href={links.osm} target="_blank" rel="noreferrer">
-          OpenStreetMap pe kholo
+        <a className="inline-flex min-h-11 items-center text-sm underline" href={links.osm} target="_blank" rel="noreferrer">
+          Open in OpenStreetMap
         </a>
       </div>
-      <p className="mono text-xs text-[var(--muted)]">Pin: {pinText(pin)}</p>
+      <p className="text-xs text-[var(--muted)]">Location: {pinText(pin)}</p>
     </div>
   );
 }

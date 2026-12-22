@@ -7,13 +7,24 @@ import { createSession, currentOwner, destroySession } from "@/lib/auth";
 import { take } from "@/lib/ratelimit";
 import { isEmail } from "@/lib/email";
 
-export const metadata: Metadata = { title: "Andar aao", robots: { index: false } };
+export const metadata: Metadata = { title: "Log in", robots: { index: false } };
 
 async function ipKey() {
   const h = await headers();
   return ipHash((h.get("x-forwarded-for") ?? "local").split(",")[0].trim());
 }
-const back = (next: string) => (next.startsWith("/") && !next.startsWith("//") ? next : "/studio");
+/** Where to go after logging in: a path on this site only. A backslash or a second slash would let a link send people elsewhere. */
+const back = (next: string) => (/^\/(?![/\\])[\w\-./?=&%#]*$/.test(next) ? next : "/studio");
+
+/** Error messages come from this list by code, so a link can never put its own words on this page. */
+const ERRORS: Record<string, string> = {
+  rate_signup: "Too many new accounts from here. Please try again in an hour.",
+  email: "Please enter a valid email address.",
+  password: "Your password needs at least 8 characters.",
+  exists: "There is already an account with this email. Please log in.",
+  rate_login: "Too many tries. Please wait 15 minutes and try again.",
+  wrong: "The email or password is wrong.",
+};
 
 async function signup(f: FormData) {
   "use server";
@@ -21,15 +32,15 @@ async function signup(f: FormData) {
   const pw = String(f.get("password") ?? "");
   const name = String(f.get("name") ?? "").trim().slice(0, 60);
   const next = back(String(f.get("next") ?? "/studio"));
-  const err = (m: string) => redirect(`/login?mode=signup&err=${encodeURIComponent(m)}&next=${encodeURIComponent(next)}`);
-  if (!(await take(`signup:${await ipKey()}`, 5, 3600))) err("Bahut saare accounts. Ek ghante baad try karo.");
-  if (!isEmail(email) || email.length > 160) err("Email sahi nahi lag raha");
-  if (pw.length < 8 || pw.length > 200) err("Password kam se kam 8 characters ka");
+  const err = (code: keyof typeof ERRORS) => redirect(`/login?mode=signup&err=${code}&next=${encodeURIComponent(next)}`);
+  if (!(await take(`signup:${await ipKey()}`, 5, 3600))) err("rate_signup");
+  if (!isEmail(email) || email.length > 160) err("email");
+  if (pw.length < 8 || pw.length > 200) err("password");
   const hash = await hashPassword(pw);
   const r = await withSystem((q) =>
     q.query<{ id: string }>("insert into owners (email, password_hash, display_name) values ($1,$2,$3) on conflict do nothing returning id", [email, hash, name || null]),
   );
-  if (!r[0]) err("Is email se account pehle se hai. Login karo.");
+  if (!r[0]) err("exists");
   await createSession(r[0].id);
   redirect(next);
 }
@@ -39,11 +50,11 @@ async function login(f: FormData) {
   const email = String(f.get("email") ?? "").trim().toLowerCase();
   const pw = String(f.get("password") ?? "");
   const next = back(String(f.get("next") ?? "/studio"));
-  const err = (m: string) => redirect(`/login?err=${encodeURIComponent(m)}&next=${encodeURIComponent(next)}`);
-  if (!(await take(`login:${await ipKey()}`, 10, 900))) err("Bahut koshish. 15 minute baad try karo.");
+  const err = (code: keyof typeof ERRORS) => redirect(`/login?err=${code}&next=${encodeURIComponent(next)}`);
+  if (!(await take(`login:${await ipKey()}`, 10, 900))) err("rate_login");
   const r = await withSystem((q) => q.query<{ id: string; password_hash: string; is_demo: boolean }>("select id, password_hash, is_demo from owners where lower(email) = $1", [email]));
   const ok = r[0] && !r[0].is_demo && (await checkPassword(pw, r[0].password_hash).catch(() => false));
-  if (!ok) err("Email ya password galat hai");
+  if (!ok) err("wrong");
   await createSession(r[0].id);
   redirect(next);
 }
@@ -58,40 +69,41 @@ export default async function Login({ searchParams }: { searchParams: Promise<Re
   const sp = await searchParams;
   const me = await currentOwner();
   const signupMode = sp.mode === "signup";
-  const next = sp.next ?? "/studio";
+  const next = back(sp.next ?? "/studio");
+  const error = sp.err ? ERRORS[sp.err] : undefined;
   return (
     <main className="min-h-dvh px-4 py-10" style={{ background: "linear-gradient(var(--sky-1), var(--chalk) 60%)" }}>
       <div className="mx-auto max-w-md">
-        <a href="/" className="sign inline-block rounded border-2 border-[#1e1b18] bg-[var(--rani)] px-3 py-1 text-xl text-[#fff4e0]" style={{ boxShadow: "var(--shadow-paper-sm)" }}>
+        <a href="/" className="sign inline-block rounded border-2 border-[#1e1b18] name-plate px-3 py-1 text-xl" style={{ boxShadow: "var(--shadow-paper-sm)" }}>
           Apni Galli
         </a>
         {me ? (
           <div className="chit mt-8 px-5 pb-5 pt-6 text-[#1e1b18]">
-            <p className="sign text-2xl">Aap andar ho</p>
+            <p className="text-2xl font-semibold">You are logged in</p>
             <p className="mt-1">{me.email}</p>
             <div className="mt-4 flex gap-2">
               <a className="cta" href="/studio">
-                Studio kholo
+                Go to my websites
               </a>
               <form action={logout}>
-                <button className="btn">Bahar jao</button>
+                <button className="btn">Log out</button>
               </form>
             </div>
           </div>
         ) : (
           <>
-            <h1 className="mast t-mast mt-8">{signupMode ? "Apni galli banao" : "Wapas aao"}</h1>
-            <div className="mt-4 flex gap-2" role="tablist">
-              <a role="tab" aria-selected={!signupMode} className="btn" aria-pressed={!signupMode} href={`/login?next=${encodeURIComponent(next)}`}>
-                Login
+            <h1 className="mast t-mast mt-8">{signupMode ? "Create account" : "Log in"}</h1>
+            <nav className="mt-4 flex gap-2" aria-label="Log in or create an account">
+              <a className="btn" aria-current={!signupMode ? "page" : undefined} aria-pressed={!signupMode} href={`/login?next=${encodeURIComponent(next)}`}>
+                Log in
               </a>
-              <a role="tab" aria-selected={signupMode} className="btn" aria-pressed={signupMode} href={`/login?mode=signup&next=${encodeURIComponent(next)}`}>
-                Naya account
+              <a className="btn" aria-current={signupMode ? "page" : undefined} aria-pressed={signupMode} href={`/login?mode=signup&next=${encodeURIComponent(next)}`}>
+                Create account
               </a>
-            </div>
-            {sp.err && (
+            </nav>
+            {error && (
               <p role="alert" className="mt-4 rounded border-2 border-[var(--sindoor)] bg-[var(--chalk)] p-2 text-[var(--sindoor)]">
-                {sp.err}
+                {error}
               </p>
             )}
             <form action={signupMode ? signup : login} className="chit mt-4 px-5 pb-5 pt-6">
@@ -99,7 +111,7 @@ export default async function Login({ searchParams }: { searchParams: Promise<Re
               {signupMode && (
                 <>
                   <label className="lbl" htmlFor="name">
-                    Aapka naam
+                    Your name
                   </label>
                   <input id="name" name="name" className="field" autoComplete="name" maxLength={60} />
                 </>
@@ -109,11 +121,11 @@ export default async function Login({ searchParams }: { searchParams: Promise<Re
               </label>
               <input id="email" name="email" type="email" required className="field" autoComplete="email" maxLength={160} />
               <label className="lbl" htmlFor="password">
-                Password {signupMode && "(8+ characters)"}
+                Password {signupMode && "(at least 8 characters)"}
               </label>
               <input id="password" name="password" type="password" required minLength={signupMode ? 8 : 1} className="field" autoComplete={signupMode ? "new-password" : "current-password"} />
-              <button className="cta mt-5 w-full">{signupMode ? "Account banao" : "Andar aao"}</button>
-              <p className="mt-3 text-xs text-[#4a4038]">Aapka password hum bhi nahi dekh sakte. Login 30 din tak yaad rehta hai.</p>
+              <button className="cta mt-5 w-full">{signupMode ? "Create account" : "Log in"}</button>
+              <p className="mt-3 text-sm text-[#4a4038]">Your password is stored so that even we cannot read it. You stay logged in for 30 days.</p>
             </form>
           </>
         )}

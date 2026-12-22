@@ -1,9 +1,9 @@
 // The editor's frame (toolbar, gate, DNA panel) as shapes while the draft loads.
 export default function Loading() {
   return (
-    <div aria-busy="true" aria-label="Draft khul raha hai">
+    <div aria-busy="true" aria-label="Opening your website">
       <div className="-mx-4 mb-4 flex flex-wrap items-center gap-2 border-b-2 border-[var(--soot)] px-4 py-2">
-        {["Reroll (R)", "Undo", "Redo", "Desktop", "Ctrl+K"].map((l) => (
+        {["New drawing (R)", "Undo", "Redo", "Phone view", "More actions"].map((l) => (
           <span key={l} className="btn opacity-50">
             {l}
           </span>

@@ -11,6 +11,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   ).catch(() => []);
   return [
     { url: base, changeFrequency: "weekly" },
+    { url: `${base}/demo` },
     { url: `${base}/galli` },
     ...lanes.flatMap((l) => [{ url: `${base}/w/${l.handle}`, lastModified: new Date(l.updated_at) }, ...l.scenes.map((s) => ({ url: `${base}/w/${l.handle}/${s}`, lastModified: new Date(l.updated_at) }))]),
   ];

@@ -51,12 +51,12 @@ export function onThemeChange(cb: () => void): () => void {
   };
 }
 
-/** Map UI strings in the street's own words. */
+/** Map UI strings in plain words. */
 export const MAP_LOCALE = {
-  "CooperativeGesturesHandler.MobileHelpText": "Naksha hilane ke liye do ungliyan lagao",
-  "CooperativeGesturesHandler.WindowsHelpText": "Zoom ke liye Ctrl dabake scroll karo",
-  "CooperativeGesturesHandler.MacHelpText": "Zoom ke liye ⌘ dabake scroll karo",
-  "NavigationControl.ZoomIn": "Paas se dekho",
-  "NavigationControl.ZoomOut": "Door se dekho",
-  "AttributionControl.ToggleAttribution": "Naksha kiska hai",
+  "CooperativeGesturesHandler.MobileHelpText": "Use two fingers to move the map",
+  "CooperativeGesturesHandler.WindowsHelpText": "Hold Ctrl and scroll to zoom",
+  "CooperativeGesturesHandler.MacHelpText": "Hold ⌘ and scroll to zoom",
+  "NavigationControl.ZoomIn": "Zoom in",
+  "NavigationControl.ZoomOut": "Zoom out",
+  "AttributionControl.ToggleAttribution": "Map credits",
 };

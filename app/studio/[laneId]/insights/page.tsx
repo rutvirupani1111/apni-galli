@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { currentOwner } from "@/lib/auth";
 import { withOwner } from "@/lib/db";
-import { SCENE_META, type LaneDoc } from "@/lib/doc";
+import { SCENE_NAME, type LaneDoc } from "@/lib/doc";
 import type { AnyScene } from "@/lib/dna";
 import { SCENE_ICON } from "@/components/lane/server";
 
@@ -38,10 +38,10 @@ export default async function Insights({ params, searchParams }: { params: Promi
       <h1 className="mast text-4xl">Insights</h1>
       <div className="mt-2 flex gap-2">
         <a className="btn" aria-pressed={days === 7} href="?days=7">
-          7 din
+          Last 7 days
         </a>
         <a className="btn" aria-pressed={days === 30} href="?days=30">
-          30 din
+          Last 30 days
         </a>
       </div>
       {total === 0 ? (
@@ -53,8 +53,8 @@ export default async function Insights({ params, searchParams }: { params: Promi
               {order.map((s, i) => (
                 <g key={s} transform={`translate(${i * W + 20} 30)`}>
                   <rect width={W - 40} height="66" rx="4" fill="var(--chalk)" stroke="#1e1b18" strokeWidth="2" strokeDasharray="5 4" />
-                  <text x={(W - 40) / 2} y="30" textAnchor="middle" style={{ fontFamily: "var(--f-mono)", fontSize: 10, fill: "#4a4038" }}>
-                    {SCENE_META[s].name.split(" ")[0]}
+                  <text x={(W - 40) / 2} y="30" textAnchor="middle" style={{ fontFamily: "var(--f-mono)", fontSize: 12, fill: "#4a4038" }}>
+                    {SCENE_NAME[s].split(" ")[0]}
                   </text>
                   <text x={(W - 40) / 2} y="50" textAnchor="middle" style={{ fontFamily: "var(--f-mono)", fontSize: 15, fill: "#1e1b18" }}>
                     0
@@ -63,15 +63,15 @@ export default async function Insights({ params, searchParams }: { params: Promi
               ))}
             </svg>
           </div>
-          <p className="sign mt-3 text-2xl">Abhi koi nahi aaya.</p>
-          <p className="mt-1 max-w-prose text-[var(--muted)]">Galli ka link share karo. Jaise hi koi aayega, har makaan ke neeche uske views aur kaam dikhenge, aur makaanon ke beech teer dikhayenge log kahan chale.</p>
+          <p className="mt-3 text-2xl font-semibold">No visitors yet.</p>
+          <p className="mt-1 max-w-prose text-[var(--muted)]">Share your website&apos;s link. When people visit, each page shows its views and actions here, and arrows show how people moved between pages.</p>
         </div>
       ) : (
         <>
-          <h2 className="sign mt-6 text-2xl">Street strip</h2>
-          <p className="text-sm text-[var(--muted)]">Buildings in street order. Arrows are real walks between them, thicker means more people.</p>
+          <h2 className="sign mt-6 text-2xl">How people move between pages</h2>
+          <p className="text-sm text-[var(--muted)]">Pages in order. A thicker arrow means more people went that way.</p>
           <div className="no-scrollbar mt-3 overflow-x-auto rounded-md border-2 border-[var(--soot)] bg-[var(--paper)] p-3" data-noswipe>
-            <svg viewBox={`0 0 ${order.length * W} 190`} className="h-48" style={{ minWidth: order.length * 100 }} role="img" aria-label="Walks between buildings">
+            <svg viewBox={`0 0 ${order.length * W} 190`} className="h-48" style={{ minWidth: order.length * 100 }} role="img" aria-label="Visits between pages">
               {data.moves.map((mv, i) => {
                 const a = order.indexOf(mv.from_scene as AnyScene);
                 const b = order.indexOf(mv.to_scene as AnyScene);
@@ -114,7 +114,7 @@ export default async function Insights({ params, searchParams }: { params: Promi
           <table className="mt-6 w-full max-w-2xl text-left">
             <thead className="mono text-xs uppercase">
               <tr>
-                <th className="py-2">Building</th>
+                <th className="py-2">Page</th>
                 <th>Views</th>
                 <th>Actions</th>
                 <th>Action rate</th>
@@ -126,7 +126,7 @@ export default async function Insights({ params, searchParams }: { params: Promi
                 const a = acts(s);
                 return (
                   <tr key={s} className="border-t border-dashed border-[var(--line)]">
-                    <td className="py-2">{SCENE_META[s].name}</td>
+                    <td className="py-2">{SCENE_NAME[s]}</td>
                     <td className="mono">{v}</td>
                     <td className="mono">{a}</td>
                     <td className="mono">

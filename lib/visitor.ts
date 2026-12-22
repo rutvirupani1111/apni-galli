@@ -5,7 +5,6 @@ import { withSystem, pgCode, type Q } from "./db";
 import { laneForWrite, hoursOf, type LaneRow, type ServiceRow } from "./lane";
 import { generateSlots, blockedRange, type Taken } from "./slots";
 import { addDays, localDate, zonedToUtc, fmtDate, fmtTime, tzLabel, isFutureDate } from "./time";
-import { intervalsFor } from "./status";
 import { rand, senderHash, signToken, ipHash } from "./crypto";
 import { queueMail, isEmail } from "./email";
 import { icsFile, rupees, orderCode, type Line } from "./money";
@@ -13,6 +12,7 @@ import type { LaneDoc } from "./doc";
 import type { Gate } from "./ratelimit";
 import { isValidContact, CONTACT_ERROR } from "./contact";
 import { MSG } from "./messages";
+import { pickupDays } from "./pickup";
 
 export class HttpError extends Error {
   constructor(
@@ -27,6 +27,7 @@ export class HttpError extends Error {
 
 export { baseUrl } from "./url";
 import { baseUrl } from "./url";
+import { PER_SENDER_MAX, UNPAID_HOURS } from "./orderrules";
 
 async function publishedDoc(q: Q, lane: LaneRow): Promise<LaneDoc> {
   const v = await q.query<{ doc: LaneDoc }>("select doc from lane_versions where id = $1", [lane.published_version_id]);
@@ -228,27 +229,9 @@ export async function confirmHold(
   });
 }
 
-/** Pickup days the menu offers: the next 7 days the lane is open (today only while still open). */
-export function pickupDays(h: { tz: string; hours: { weekday: number; opens: string; closes: string }[]; closures: { from: string; to: string }[] }, now = new Date()) {
-  const today = localDate(now, h.tz);
-  const out: string[] = [];
-  for (let i = 0; i < 14 && out.length < 7; i++) {
-    const d = addDays(today, i);
-    const iv = intervalsFor(d, h);
-    if (!iv.length && h.hours.length) continue;
-    if (i === 0 && h.hours.length) {
-      const endToday = zonedToUtc(d, Math.min(1440, Math.max(...iv.map((x) => x[1]))), h.tz);
-      if (endToday.getTime() - now.getTime() < 60 * 60000) continue;
-    }
-    out.push(d);
-  }
-  return out;
-}
+export { pickupDays } from "./pickup";
 
-/** One person can hold at most this many of a stock-capped item per pickup day (or the cap, if smaller). */
-export const PER_SENDER_MAX = 5;
-/** An order nobody confirmed or marked paid gives its stock back after this long. */
-export const UNPAID_HOURS = { real: 12, demo: 2 };
+export { PER_SENDER_MAX, UNPAID_HOURS };
 export const EXPIRED_PREFIX = "Not confirmed in time";
 
 /**
@@ -309,7 +292,8 @@ export async function createOrder(
     const sh = await senderHash(o.contact);
     await assertNotBlocked(q, lane, sh, sid);
     const h = { tz: lane.tz, ...(await hoursOf(q, lane.id)) };
-    if (!pickupDays(h).includes(o.pickupDay)) throw new HttpError(400, "bad_day", MSG.badDay);
+    const doc = await publishedDoc(q, lane);
+    if (!pickupDays(h, new Date(), doc.menu.cutoff).includes(o.pickupDay)) throw new HttpError(400, "bad_day", MSG.badDay, { field: "pickupDay" });
     const ids = o.lines.map((l) => l.item_id);
     const items = await q.query<{ id: string; name: { en: string }; price_paise: number; daily_cap: number | null }>(
       "select id, name, price_paise, daily_cap from menu_items where lane_id = $1 and active and id = any($2::uuid[])",
@@ -362,7 +346,6 @@ export async function createOrder(
     );
     await metric(q, lane, "menu", "ordered");
     if (!lane.is_demo) {
-      const doc = await publishedDoc(q, lane);
       const url = `${baseUrl()}/c/${publicToken}`;
       if (isEmail(o.contact))
         await queueMail(q, {

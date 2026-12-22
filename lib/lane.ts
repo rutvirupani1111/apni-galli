@@ -3,6 +3,7 @@ import { withOwner, withSystem, type Q } from "./db";
 import type { LaneDoc } from "./doc";
 import type { Closure, HoursRule } from "./status";
 import { HOURS_PRESETS, TRADES, starterDoc, type TradeKey } from "./trades";
+import { DEMO_SEED_VERSION } from "./seed";
 
 export type LaneRow = {
   id: string;
@@ -116,7 +117,8 @@ async function readLane(handle: string, which: "published" | "draft"): Promise<P
 /** Published lane document, cached and tagged lane:<handle>. Publish and settings changes revalidate the tag. */
 export function loadPublicLane(handle: string): Promise<PublicLane | null> {
   if (!/^[a-z0-9][a-z0-9-]{2,29}$/.test(handle)) return Promise.resolve(null);
-  return unstable_cache(() => readLane(handle, "published"), ["lane-pub", handle], { tags: [`lane:${handle}`], revalidate: 3600 })();
+  // the key carries the demo text version, so a deploy that changes demo text never serves the old copy for an hour
+  return unstable_cache(() => readLane(handle, "published"), ["lane-pub", DEMO_SEED_VERSION, handle], { tags: [`lane:${handle}`], revalidate: 3600 })();
 }
 
 export function loadDraftLane(handle: string) {
@@ -142,9 +144,9 @@ export const HANDLE_RE = /^[a-z0-9][a-z0-9-]{2,29}$/;
 export async function handleAvailable(q: Q, h: string) {
   if (!HANDLE_RE.test(h) || h.endsWith("-") || h.includes("--")) return { ok: false, why: "3 to 30 letters, numbers or dashes" };
   const res = await q.query("select 1 from reserved_handles where handle = $1", [h]);
-  if (res.length) return { ok: false, why: "Yeh naam rakha hua hai" };
+  if (res.length) return { ok: false, why: "This name is reserved. Please choose another." };
   const used = await q.query("select 1 from lanes where handle = $1", [h]);
-  if (used.length) return { ok: false, why: "Yeh galli kisi aur ki hai" };
+  if (used.length) return { ok: false, why: "This name is taken. Please choose another." };
   return { ok: true as const, why: "" };
 }
 

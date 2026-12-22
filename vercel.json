@@ -10,6 +10,17 @@
   },
   "redirects": [
     {
+      "source": "/",
+      "has": [
+        {
+          "type": "host",
+          "value": "apnigalli.vercel.app"
+        }
+      ],
+      "destination": "https://apni-galli.vercel.app/",
+      "permanent": true
+    },
+    {
       "source": "/:path*",
       "has": [
         {

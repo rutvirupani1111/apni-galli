@@ -20,10 +20,10 @@ export default async function StudioLane({ children, params }: { children: React
     <div className="min-h-dvh" style={triadVars(d.palette) as React.CSSProperties}>
       <header className="sticky top-0 z-40 border-b-2 border-[var(--soot)] bg-[var(--chalk)]">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3 px-4 py-2">
-          <a href="/studio" className="mono text-xs underline">
-            Studio
+          <a href="/studio" className="tap text-sm underline">
+            Your websites
           </a>
-          <span className="sign rounded-[4px] border-2 border-[#1e1b18] px-2 text-lg" style={{ background: "var(--lane-a)", color: "var(--on-lane-a)" }}>
+          <span className="sign name-plate rounded-[4px] border-2 border-[#1e1b18] px-2 text-lg">
             {l[0].draft.name}
           </span>
           <StudioTabs laneId={laneId} handle={l[0].handle} live={!!l[0].published_version_id} />

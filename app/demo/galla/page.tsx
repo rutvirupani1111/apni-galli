@@ -2,28 +2,27 @@ import type { Metadata } from "next";
 import { demoSid } from "@/lib/demo";
 import { Galla } from "@/components/galla/Galla";
 import { EmptyDesk } from "@/components/galla/EmptyDesk";
+import { SiteHeader } from "@/components/site";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Demo Galla", robots: { index: false } };
+export const metadata: Metadata = { title: "Inbox (demo)", robots: { index: false } };
 
-export default async function DemoGalla() {
+export default async function DemoInbox() {
   const sid = await demoSid(false);
   return (
-    <main className="mx-auto min-h-dvh max-w-7xl px-4 py-6">
-      <a href="/" className="sign rounded border-2 border-[#1e1b18] bg-[var(--rani)] px-3 py-1 text-xl text-[#fff4e0]" style={{ boxShadow: "var(--shadow-paper-sm)" }}>
-        Apni Galli
-      </a>
-      <h1 className="mast t-mast mt-6">Demo Galla</h1>
-      <p className="max-w-prose text-[var(--muted)]">Dukaan ka front desk, dono taraf se dekho: demo galli pe chit, booking ya order bhejo, phir yahan owner ban ke jawab do, pakka karo, ya Paisa mila dabao.</p>
-      {sid ? (
-        <div className="mt-6">
-          <Galla desk="demo" name="Demo" demo />
-        </div>
-      ) : (
-        <div className="mt-6">
-          <EmptyDesk demo />
-        </div>
-      )}
+    <main className="min-h-dvh">
+      <SiteHeader
+        right={
+          <a className="btn" href="/demo">
+            Demo steps
+          </a>
+        }
+      />
+      <div className="mx-auto max-w-7xl px-4 pb-10 pt-2">
+        <h1 className="mast t-mast">Inbox (demo)</h1>
+        <p className="mt-2 max-w-prose text-lg">This is what the shop owner sees. Send something from a demo shop, then come back here.</p>
+        <div className="mt-6">{sid ? <Galla desk="demo" name="Demo" demo /> : <EmptyDesk demo />}</div>
+      </div>
     </main>
   );
 }

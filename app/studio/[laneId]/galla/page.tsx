@@ -3,7 +3,7 @@ import { currentOwner } from "@/lib/auth";
 import { withOwner } from "@/lib/db";
 import { Galla } from "@/components/galla/Galla";
 
-export const metadata = { title: "Galla", robots: { index: false } };
+export const metadata = { title: "Inbox", robots: { index: false } };
 
 export default async function GallaPage({ params }: { params: Promise<{ laneId: string }> }) {
   const { laneId } = await params;
@@ -13,8 +13,8 @@ export default async function GallaPage({ params }: { params: Promise<{ laneId: 
   const lane = await withOwner(me.id, (q) => q.query<{ handle: string }>("select handle from lanes where id = $1", [laneId]));
   return (
     <>
-      <h1 className="mast text-4xl">Galla</h1>
-      <p className="mb-4 text-[var(--muted)]">Chits, bookings, orders aur subscribers: ek hi desk. Dabao ? shortcuts ke liye.</p>
+      <h1 className="mast text-4xl">Inbox</h1>
+      <p className="mb-4 text-[var(--muted)]">Orders, bookings, questions and email sign-ups from your website, in one place.</p>
       <Galla desk={laneId} name="" handle={lane[0]?.handle ?? null} savedViews={views} />
     </>
   );

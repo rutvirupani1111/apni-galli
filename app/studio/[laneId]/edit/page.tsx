@@ -4,7 +4,7 @@ import { withOwner } from "@/lib/db";
 import type { LaneDoc } from "@/lib/doc";
 import { Editor } from "@/components/studio/Editor";
 
-export const metadata = { title: "Edit lane", robots: { index: false } };
+export const metadata = { title: "Edit your website", robots: { index: false } };
 
 export default async function Edit({ params }: { params: Promise<{ laneId: string }> }) {
   const { laneId } = await params;

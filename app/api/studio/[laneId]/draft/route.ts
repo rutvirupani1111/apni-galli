@@ -9,7 +9,7 @@ import { LaneDocSchema } from "@/lib/docschema";
 export const POST = route(async (req: Request, { params }: { params: Promise<{ laneId: string }> }) => {
   const { laneId } = await params;
   const own = await ownLane(laneId);
-  if (!own) return json({ error: "Login karo" }, 401);
+  if (!own) return json({ error: "Please log in again." }, 401);
   const ifMatch = Number(req.headers.get("if-match"));
   const b = await body(req, z.object({ doc: LaneDocSchema, force: z.boolean().optional() }));
   const r = await withOwner(own.owner.id, async (q) => {
@@ -22,6 +22,6 @@ export const POST = route(async (req: Request, { params }: { params: Promise<{ l
     const cur = await q.query<{ draft: unknown; draft_version: number }>("select draft, draft_version from lanes where id = $1", [laneId]);
     return { ok: false as const, version: cur[0].draft_version, doc: cur[0].draft };
   });
-  if (!r.ok) return json({ error: "Doosre tab mein badla hai", version: r.version, doc: r.doc }, 412);
+  if (!r.ok) return json({ error: "This website was changed in another tab.", version: r.version, doc: r.doc }, 412);
   return json({ version: r.version }, 200, { ETag: String(r.version) });
 });

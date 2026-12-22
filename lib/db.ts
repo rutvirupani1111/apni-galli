@@ -96,8 +96,10 @@ async function open(): Promise<Raw> {
     };
   }
   await migrate(raw);
-  const { ensureDemos } = await import("./seed");
+  const { ensureDemos, refreshDemos } = await import("./seed");
   await ensureDemos((fn) => asSystem(raw, fn));
+  // new demo text after a deploy; a failure here leaves the old demo text and never takes the site down
+  await refreshDemos((fn) => asSystem(raw, fn)).catch((e) => console.error("refreshDemos", e));
   return raw;
 }
 

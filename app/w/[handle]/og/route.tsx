@@ -3,7 +3,9 @@ import { loadPublicLane } from "@/lib/lane";
 import { dna } from "@/lib/dna";
 import { KIT, TRIADS, onColor } from "@/lib/palette";
 import { hoursSummary } from "@/lib/status";
-import { SCENE_META } from "@/lib/doc";
+import { sceneInfo } from "@/lib/doc";
+import { SCENES, type SceneSlug } from "@/lib/dna";
+import { baseUrl } from "@/lib/url";
 
 // Share image: the facade as flat shapes, the signboard, and the hours as of render. ?format=story is 1080x1920.
 export async function GET(req: Request, { params }: { params: Promise<{ handle: string }> }) {
@@ -12,12 +14,14 @@ export async function GET(req: Request, { params }: { params: Promise<{ handle: 
   if (!lane) return new Response("Not found", { status: 404 });
   const u = new URL(req.url);
   const story = u.searchParams.get("format") === "story";
-  const scene = u.searchParams.get("scene") as keyof typeof SCENE_META | null;
+  const sp = u.searchParams.get("scene");
+  const scene = sp && (SCENES as readonly string[]).includes(sp) ? (sp as SceneSlug) : null;
   const d = dna(lane.doc.seed, lane.doc.pins);
   const [a, b, c] = TRIADS[d.palette];
   const W = story ? 1080 : 1200;
   const H = story ? 1920 : 630;
-  const sub = scene && SCENE_META[scene] ? SCENE_META[scene].name : lane.doc.city || "Apni Galli";
+  const sub = scene ? sceneInfo(scene, { counterMode: lane.doc.counterMode, menuMode: lane.doc.menuMode, trade: lane.trade }).title : lane.doc.city || "Apni Galli";
+  const host = new URL(baseUrl()).host;
   return new ImageResponse(
     (
       <div style={{ width: W, height: H, display: "flex", flexDirection: "column", background: "#FFD9A8", position: "relative" }}>
@@ -30,7 +34,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ handle: 
         </div>
         <div style={{ display: "flex", position: "absolute", left: story ? 80 : 60, top: story ? 740 : 330, maxWidth: story ? 920 : 640, fontSize: story ? 44 : 30, color: "#1E1B18" }}>{lane.doc.tagline.slice(0, 110)}</div>
         <div style={{ display: "flex", position: "absolute", left: story ? 80 : 60, bottom: story ? 120 : 50, padding: "10px 18px", background: "#1E1B18", color: KIT.haldi, fontSize: story ? 38 : 26, borderRadius: 8 }}>
-          {hoursSummary(lane.hours)} · apnigalli.vercel.app/w/{handle}
+          {hoursSummary(lane.hours)} · {host}/w/{handle}
         </div>
       </div>
     ),
