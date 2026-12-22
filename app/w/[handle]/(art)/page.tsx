@@ -82,9 +82,7 @@ export default async function Gate({ params }: { params: Promise<{ handle: strin
             </p>
           )}
           <p className="mt-3 max-w-prose text-lg">{doc.tagline}</p>
-          <StatusPill fallback={{ open: st.open, line: st.line, reason: st.reason }} stillCan={stillCan} />
-          <p className="mt-2 text-sm text-[var(--muted)]">{hoursSummary(lane.hours)}</p>
-          <div className="mt-6 flex flex-wrap gap-3">
+          <div className="mt-5 flex flex-wrap gap-3">
             {primary.href.startsWith("#") ? (
               <a href={primary.href} className="cta">
                 {primary.label}
@@ -105,6 +103,9 @@ export default async function Gate({ params }: { params: Promise<{ handle: strin
                 </WalkLink>
               ))}
           </div>
+          {/* the buttons come before the opening hours, so they are on the first screen of a short window */}
+          <StatusPill fallback={{ open: st.open, line: st.line, reason: st.reason }} stillCan={stillCan} />
+          <p className="mt-2 text-sm text-[var(--muted)]">{hoursSummary(lane.hours)}</p>
         </div>
         <div className="gate-hero-art art-frame mx-auto w-full max-w-[300px] md:max-w-none" aria-hidden="true">
           <FacadeFor lane={lane} scene="gate" />

@@ -22,7 +22,7 @@ const modesOf = (lane: PublicLane) => ({ counterMode: lane.doc.counterMode, menu
 /** The top of every page: its heading, a line of intro, and the building drawn small beside it. */
 function SceneHead({ lane, scene, title, intro }: { lane: PublicLane; scene: SceneSlug; title: string; intro?: string }) {
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_80px] items-end gap-4 border-b-2 border-[var(--soot)] pb-4 sm:grid-cols-[minmax(0,1fr)_120px]">
+    <div className="grid grid-cols-[minmax(0,1fr)_72px] items-center gap-4 border-b-2 border-[var(--soot)] pb-4 sm:grid-cols-[minmax(0,1fr)_96px]">
       <div className="min-w-0">
         <h1 className="mast t-mast">{title}</h1>
         {intro && <p className="mt-2 max-w-prose text-lg">{intro}</p>}

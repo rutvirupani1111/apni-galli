@@ -9,7 +9,7 @@ import type { LaneDoc } from "./doc";
 import { randomBytes } from "node:crypto";
 import { baseUrl } from "./url";
 
-export const DEMO_SEED_VERSION = "2026-12-22.1";
+export const DEMO_SEED_VERSION = "2026-12-23.1";
 
 type Demo = {
   handle: string;
@@ -69,7 +69,7 @@ const DEMOS: Demo[] = [
         items: [
           { id: "w1", title: "Kaju katli with silver varq", blurb: "The box that sells out first", price_paise: 48000, stamp: null, motif: 0, tag: "Bestseller" },
           { id: "w2", title: "Gulab jamun tin", blurb: "Soft, and not too sweet", price_paise: 26000, stamp: null, motif: 3 },
-          { id: "w3", title: "Winter chikki tin", blurb: "Sesame and peanut chikki in a steel tin", price_paise: 32000, stamp: "booked", motif: 5, tag: "Winter" },
+          { id: "w3", title: "Winter chikki tin", blurb: "Sesame and peanut chikki in a steel tin", price_paise: 32000, stamp: null, motif: 5, tag: "Winter" },
           { id: "w4", title: "Thepla for the train", blurb: "Keeps for three days without a fridge", price_paise: 14000, stamp: null, motif: 6 },
         ],
       },

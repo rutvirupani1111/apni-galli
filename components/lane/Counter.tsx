@@ -107,16 +107,22 @@ export function Counter({
 
   const closed = useCallback((d: string) => hours.hours.length > 0 && intervalsFor(d, hours).length === 0, [hours]);
 
+  // only the answer for the day and class on screen now is used: a slow answer for an earlier tap is dropped,
+  // so it can never show one day's times under another day
+  const loadId = useRef(0);
   const load = useCallback(async () => {
     if (!svc) return;
+    const id = ++loadId.current;
     setSlots(null);
     setLoadErr(false);
     try {
       const r = await fetch(`/api/w/${handle}/slots?service=${svc}&date=${day}`, { cache: "no-store" });
       if (!r.ok) throw new Error(String(r.status));
       const j = await r.json();
+      if (id !== loadId.current) return;
       setSlots(j.slots ?? []);
     } catch {
+      if (id !== loadId.current) return;
       setLoadErr(true);
       setSlots([]);
     }

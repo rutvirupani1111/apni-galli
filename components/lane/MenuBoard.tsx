@@ -224,9 +224,10 @@ export function MenuBoard({
             Choose a pickup day
           </legend>
           {pickupNote && <p className="mt-1 text-sm text-[var(--muted)]">{pickupNote}</p>}
-          <div className="no-scrollbar mt-3 flex snap-x gap-2 overflow-x-auto py-1" data-noswipe>
+          {/* every pickup day in view at once: a short list wraps instead of hiding days off the edge */}
+          <div className="mt-3 grid grid-cols-3 gap-2 py-1 sm:flex sm:flex-wrap">
             {days.map((d) => (
-              <label key={d} className="day-chip snap-start !min-w-[6.5rem]">
+              <label key={d} className="day-chip !min-h-12 !min-w-0 sm:!min-w-[6.5rem]">
                 <input type="radio" name="o-day" className="sr-only" checked={d === day} onChange={() => setDay(d)} aria-label={dayLabel(d)} />
                 <span className="font-semibold" aria-hidden="true">
                   {dayLabel(d)}
@@ -292,7 +293,7 @@ export function MenuBoard({
         </section>
       </div>
 
-      <form ref={formRef} onSubmit={order} noValidate className="order-form rounded-md border-2 border-[#1e1b18] bg-[var(--paper)] p-4 text-[#1e1b18] sm:p-5 lg:sticky lg:top-20" style={{ boxShadow: "var(--shadow-paper)" }}>
+      <form ref={formRef} onSubmit={order} noValidate className="order-form rounded-md border-2 border-[#1e1b18] bg-[var(--paper)] p-4 text-[#1e1b18] sm:p-5 lg:sticky lg:bottom-20 lg:self-end" style={{ boxShadow: "var(--shadow-paper)" }}>
         <h2 className="step-h">
           <span className="step-n" aria-hidden="true">3</span>
           Your order
