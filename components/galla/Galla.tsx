@@ -781,7 +781,8 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
                   open(it);
                 }}
                 onPrimary={() => primary(it)}
-                onArchive={() => act(it, "archive")}
+                // an open order or a booking request is declined with a reason, never just hidden: the customer would be left waiting
+                onArchive={() => (isOpenOrder(it) || (it.type === "booking" && it.status === "pending") ? setDeclineFor(it) : act(it, "archive"))}
               />
             ))}
           </ul>
@@ -914,8 +915,8 @@ function Row({ it, tz, demo, i, active, selected, shake, onClick, onPrimary, onA
   const custCancelled = it.type === "booking" && it.status === "cust_cancelled";
   const canPrimary = custCancelled || (it.type === "booking" && it.status === "pending") || (it.type === "chit" && (it.status === "new" || (order && it.status === "read")));
   const primaryLabel = custCancelled ? "Mark seen" : it.type === "chit" && !order ? "Mark read" : "Confirm";
-  // an order nobody confirmed or paid is declined when it is closed, so its stock goes back
-  const closeLabel = isOpenOrder(it) ? "Decline" : "Archive";
+  // an order nobody confirmed or paid is declined when it is closed, so its stock goes back; a booking request is declined too
+  const closeLabel = isOpenOrder(it) || (it.type === "booking" && it.status === "pending") ? "Decline" : "Archive";
   const expiry = expiresIn(it, demo);
   // past 80 px the card keeps going off the edge, then the action lands; short of it, it springs back
   const release = () => {
@@ -987,6 +988,7 @@ function Row({ it, tz, demo, i, active, selected, shake, onClick, onPrimary, onA
           </span>
           <span className="mt-0.5 block truncate text-sm">{subline(it, tz)}</span>
           {order && d.pickup_day && <span className="block text-sm">Pickup {day(d.pickup_day)}</span>}
+          {it.type === "booking" && it.status === "pending" && d.moving_from && <span className="block text-sm font-semibold">Change of time, from {when(d.moving_from, tz)}</span>}
           {expiry && <span className="block text-sm font-semibold text-[var(--sindoor-ink)]">{expiry}</span>}
         </button>
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
