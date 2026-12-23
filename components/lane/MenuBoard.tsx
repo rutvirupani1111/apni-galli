@@ -58,6 +58,10 @@ export function MenuBoard({
   const [done, setDone] = useState<{ token: string; total: number; code: string; upi: string | null; day: string } | null>(null);
   const [qr, setQr] = useState<string>("");
   const [idem, setIdem] = useState("");
+  // "today" and "tomorrow" depend on the visitor's clock, so they are worked out in the browser only:
+  // a cached page from yesterday must not disagree with the browser while it loads
+  const [clientNow, setClientNow] = useState<Date | null>(null);
+  useEffect(() => setClientNow(new Date()), []);
   const doneRef = useRef<HTMLDivElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -240,7 +244,8 @@ export function MenuBoard({
   // "today" and "tomorrow" when they apply, so a Wednesday cutoff on a Wednesday never reads as next week
   const cutDay = (() => {
     if (!cut) return "";
-    const today = localDate(new Date(), hours.tz);
+    if (!clientNow) return `on ${new Intl.DateTimeFormat("en-GB", { weekday: "long", timeZone: hours.tz }).format(cut)}`;
+    const today = localDate(clientNow, hours.tz);
     const d = localDate(cut, hours.tz);
     if (d === today) return "today";
     if (d === addDays(today, 1)) return "tomorrow";

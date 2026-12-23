@@ -89,6 +89,14 @@ export function Counter({
   const [errs, setErrs] = useState<{ name?: string; contact?: string; form?: string }>({});
   const [booked, setBooked] = useState<Booked | null>(null);
   const [moving, setMoving] = useState<Moving | null>(null);
+  // the visitor's own time zone is known only in the browser: the server renders as if it were the shop's
+  const [sameZone, setSameZone] = useState(true);
+  useEffect(() => {
+    try {
+      const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      setSameZone(here === tz || (/^Asia\/(Kolkata|Calcutta)$/.test(here) && /^Asia\/(Kolkata|Calcutta)$/.test(tz)));
+    } catch {}
+  }, [tz]);
   const [slotsKey, setSlotsKey] = useState("");
   const daysRef = useRef<HTMLDivElement>(null);
   // on arrival, and after a change of class, the picker moves on to the first day that still has a free time
@@ -127,16 +135,18 @@ export function Counter({
           return;
         }
         setMoving(j);
-        // the class is now the booking's own: move on to its first day with a free time again
-        autoPick.current = true;
         setSvc(j.service);
+        // open on the booking's own day, where its time is marked "Your booking"
+        const own = localDate(new Date(j.start), tz);
+        autoPick.current = false;
+        setDay((d) => (own >= localDate(new Date(), tz) && own <= addDays(localDate(new Date(), tz), 13) ? own : d));
         setForm((f) => ({ ...f, name: f.name || j.name, contact: f.contact || j.contact }));
       })
       .catch(() => {});
     return () => {
       stale = true;
     };
-  }, [replaces, handle, services]);
+  }, [replaces, handle, services, tz]);
 
   const closed = useCallback((d: string) => hours.hours.length > 0 && intervalsFor(d, hours).length === 0, [hours]);
 
@@ -365,11 +375,6 @@ export function Counter({
   // a change of time keeps its class; a single service is shown as a line, never hidden
   const picker = services.length > 1 && !replaces;
   const keepsOld = !!moving && moving.status === "confirmed" && !cur.auto;
-  let sameZone = true;
-  try {
-    const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    sameZone = here === tz || (/^Asia\/(Kolkata|Calcutta)$/.test(here) && /^Asia\/(Kolkata|Calcutta)$/.test(tz));
-  } catch {}
   let n = 0;
   const stepN = () => ++n;
   return (
