@@ -9,7 +9,7 @@ import type { LaneDoc } from "./doc";
 import { randomBytes } from "node:crypto";
 import { baseUrl } from "./url";
 
-export const DEMO_SEED_VERSION = "2026-12-23.1";
+export const DEMO_SEED_VERSION = "2026-12-23.2";
 
 type Demo = {
   handle: string;
@@ -43,6 +43,7 @@ const DEMOS: Demo[] = [
     doc: {
       name: "Meethi Rasoi",
       nameHi: "मीठी रसोई",
+      kind: "Home bakery",
       tagline: "Mithai made to order in a Paldi home kitchen. Nothing is kept overnight.",
       city: "Ahmedabad",
       scenes: ["menu", "window", "postbox", "rooftop"],
@@ -57,7 +58,7 @@ const DEMOS: Demo[] = [
         { key: "count", label: "How many boxes?", type: "count" },
         { key: "msg", label: "What would you like?", type: "long", required: true },
       ],
-      contact: { whatsapp: "910000000001", address: "Paldi, Ahmedabad. Pickup only: the exact address is shared on WhatsApp.", mapQuery: "Paldi, Ahmedabad" },
+      contact: { whatsapp: "910000000001", address: "Paldi, Ahmedabad. The exact address is shared on WhatsApp after you order.", mapQuery: "Paldi, Ahmedabad" },
       upi: { vpa: "meethirasoi.demo@okdemo", name: "Meethi Rasoi" },
       loft: {
         story: "It started with one tin of mohanthal for a neighbour's engagement. Now it is four burners, two ovens and a waiting list every Diwali. Everything is made the morning you pick it up.",
@@ -67,14 +68,14 @@ const DEMOS: Demo[] = [
       window: {
         title: "From our kitchen",
         items: [
-          { id: "w1", title: "Kaju katli with silver varq", blurb: "The box that sells out first", price_paise: 48000, stamp: null, motif: 0, tag: "Bestseller" },
-          { id: "w2", title: "Gulab jamun tin", blurb: "Soft, and not too sweet", price_paise: 26000, stamp: null, motif: 3 },
-          { id: "w3", title: "Winter chikki tin", blurb: "Sesame and peanut chikki in a steel tin", price_paise: 32000, stamp: null, motif: 5, tag: "Winter" },
-          { id: "w4", title: "Thepla for the train", blurb: "Keeps for three days without a fridge", price_paise: 14000, stamp: null, motif: 6 },
+          { id: "w1", title: "Kaju katli with silver varq", blurb: "The box that sells out first", price_paise: 48000, stamp: null, motif: 8, tag: "Bestseller" },
+          { id: "w2", title: "Gulab jamun tin", blurb: "Soft, and not too sweet", price_paise: 26000, stamp: null, motif: 9 },
+          { id: "w3", title: "Winter chikki", blurb: "Sesame and peanut chikki, cut in slabs", price_paise: 32000, stamp: null, motif: 10, tag: "Winter" },
+          { id: "w4", title: "Thepla for the train", blurb: "Keeps for three days without a fridge", price_paise: 14000, stamp: null, motif: 11 },
         ],
       },
       postbox: { pitch: "One email a week: what we are making, and when festival boxes open for orders." },
-      rooftop: { note: "Pickup from Paldi, 9 am to 8 pm. We deliver within Ahmedabad on orders above ₹1,000." },
+      rooftop: { note: "Pickup only, from our home kitchen in Paldi, 9 am to 8 pm. Closed on Mondays." },
       counter: { pitch: "" },
       menu: { pitch: "Fresh every morning. Each item has a daily limit, so order by 8 pm the day before.", pickupNote: "Pickup from Paldi, Ahmedabad.", cutoff: { daysBefore: 1, at: "20:00" } },
       notice: { pitch: "" },
@@ -110,6 +111,7 @@ const DEMOS: Demo[] = [
     doc: {
       name: "Taal Studio",
       nameHi: "ताल स्टूडियो",
+      kind: "Kathak classes",
       tagline: "Kathak classes for children and adults in Kothrud, Pune. Your first trial class is free.",
       city: "Pune",
       scenes: ["counter", "loft", "notice", "rooftop"],
@@ -126,7 +128,7 @@ const DEMOS: Demo[] = [
       contact: { whatsapp: "910000000002", phone: "+910000000002", address: "Kothrud, Pune. First-floor verandah.", mapQuery: "Kothrud, Pune" },
       upi: {},
       loft: {
-        story: "Twelve years of training in the Lucknow gharana. Classes are small: eight students in a wooden-floored verandah, with a tabla player on Sundays.",
+        story: "Twelve years of training in the Lucknow gharana. Classes are small: six students at most, in a wooden-floored verandah, with a tabla player on Sundays.",
         steps: ["Tatkar: footwork until it comes without thinking", "Hastak: hand movements that tell the story", "Your first short piece, with the tabla"],
         tools: ["Ghungroos, 100 bells on each foot", "A tanpura app for daily practice", "Mirrors along one wall"],
       },
@@ -151,6 +153,7 @@ const DEMOS: Demo[] = [
     doc: {
       name: "Rangrez Mehendi",
       nameHi: "रंगरेज़ मेहंदी",
+      kind: "Mehendi artist",
       tagline: "Bridal and festive mehendi from Johari Bazaar, Jaipur. Organic cones and a dark stain, with no chemical black.",
       city: "Jaipur",
       scenes: ["window", "counter", "postbox", "rooftop"],
@@ -176,10 +179,10 @@ const DEMOS: Demo[] = [
           { id: "w2", title: "Jharokha back hand", blurb: "Palace windows climbing to the wrist", price_paise: 250000, stamp: null, motif: 1 },
           { id: "w3", title: "Arabic vine", blurb: "A bold trail that dries quickly", price_paise: 80000, stamp: null, motif: 2 },
           { id: "w4", title: "Mandala palm", blurb: "One circle, eight rings", price_paise: 60000, stamp: null, motif: 3 },
-          { id: "w5", title: "Teej peacock", blurb: "Two peacocks facing each other at the knuckles", price_paise: 150000, stamp: "booked", motif: 4, tag: "Festive" },
+          { id: "w5", title: "Teej peacock", blurb: "A peacock on the back of the hand, its tail open across the fingers", price_paise: 150000, stamp: "booked", motif: 4, tag: "Festive" },
           { id: "w6", title: "Minimal finger caps", blurb: "Neat enough for the office the next day", price_paise: 30000, stamp: null, motif: 5 },
           { id: "w7", title: "Kids' little sun", blurb: "Done in ten minutes", price_paise: 15000, stamp: null, motif: 6 },
-          { id: "w8", title: "Groom's initials", blurb: "Hidden in the bride's palm", price_paise: 50000, stamp: "sold", motif: 7 },
+          { id: "w8", title: "Groom's initials", blurb: "Hidden in the bride's palm", price_paise: 50000, stamp: null, motif: 7 },
         ],
       },
       postbox: { pitch: "Wedding season dates open in batches. Get an email the day they open." },

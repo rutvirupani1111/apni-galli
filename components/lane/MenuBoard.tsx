@@ -3,7 +3,8 @@
 // server in one UPDATE ... WHERE sold + n <= cap; the list shows what is left for the chosen day.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PER_SENDER_MAX } from "@/lib/orderrules";
-import { WEEKDAYS, weekdayOf } from "@/lib/time";
+import { addDays, ampm, localDate, WEEKDAYS, weekdayOf } from "@/lib/time";
+import { intervalsFor } from "@/lib/status";
 import { cutoffFor, pickupDays, type Cutoff } from "@/lib/pickup";
 import type { Hours } from "@/lib/status";
 import { idemKey, reveal } from "./client";
@@ -32,6 +33,7 @@ export function MenuBoard({
   laneName,
   isDemo,
   upiName,
+  whatsapp,
 }: {
   handle: string;
   items: Item[];
@@ -43,6 +45,7 @@ export function MenuBoard({
   laneName: string;
   isDemo: boolean;
   upiName: string | null;
+  whatsapp?: string | null;
 }) {
   const [days, setDays] = useState(initialDays);
   const [day, setDay] = useState(initialDays[0] ?? "");
@@ -87,6 +90,11 @@ export function MenuBoard({
   const total = lines.reduce((s, l) => s + l.qty * l.price_paise, 0);
   const leftOf = (i: Item) => (i.cap === null ? null : (stock?.[i.id] ?? i.cap));
   const limitOf = (i: Item) => (i.cap === null ? 50 : Math.min(PER_PERSON, i.cap));
+  /** ", 9 am to 8 pm": when pickup is open on that day. */
+  const pickupHours = (d: string) => {
+    const iv = intervalsFor(d, hours);
+    return iv.length ? `, ${iv.map(([a, b]) => `${ampm(a)} to ${ampm(b)}`).join(" and ")}` : "";
+  };
 
   useEffect(() => {
     if (!done?.upi) return;
@@ -175,7 +183,11 @@ export function MenuBoard({
             <span className="tabular-nums">{rs(done.total)}</span>
           </li>
         </ul>
-        <p className="mt-2 font-semibold">Pickup: {dayLabel(done.day)}</p>
+        <p className="mt-2 font-semibold">
+          Pickup: {dayLabel(done.day)}
+          {pickupHours(done.day)}
+        </p>
+        {pickupNote && <p className="mt-1 text-sm">{pickupNote}</p>}
         {done.upi ? (
           <div className="mt-4">
             <a href={done.upi} className="cta w-full">
@@ -199,6 +211,17 @@ export function MenuBoard({
           <a className="btn" href={`/c/${done.token}`}>
             See your order
           </a>
+          {whatsapp && (
+            <a
+              className="btn"
+              href={`https://wa.me/${whatsapp}?text=${encodeURIComponent(`Hello ${laneName}, about my order ${done.code}`)}`}
+              target="_blank"
+              rel="noreferrer"
+              {...(isDemo ? { "data-demo-link": "whatsapp" } : {})}
+            >
+              Message {laneName} on WhatsApp
+            </a>
+          )}
           {isDemo && (
             <a className="btn" href="/demo/galla">
               Open the demo inbox
@@ -214,7 +237,15 @@ export function MenuBoard({
   }
 
   const cut = cutoff && day ? cutoffFor(day, hours.tz, cutoff) : null;
-  const cutDay = cut ? new Intl.DateTimeFormat("en-GB", { weekday: "long", timeZone: hours.tz }).format(cut) : "";
+  // "today" and "tomorrow" when they apply, so a Wednesday cutoff on a Wednesday never reads as next week
+  const cutDay = (() => {
+    if (!cut) return "";
+    const today = localDate(new Date(), hours.tz);
+    const d = localDate(cut, hours.tz);
+    if (d === today) return "today";
+    if (d === addDays(today, 1)) return "tomorrow";
+    return `on ${new Intl.DateTimeFormat("en-GB", { weekday: "long", timeZone: hours.tz }).format(cut)}`;
+  })();
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] lg:items-start">
       <div className="min-w-0 space-y-7">
@@ -237,7 +268,7 @@ export function MenuBoard({
           </div>
           {cut && (
             <p className="mt-2 text-sm">
-              Orders for {dayLabel(day)} close on {cutDay} at {clock(cut, hours.tz)}.
+              Orders for {dayLabel(day)} close {cutDay} at {clock(cut, hours.tz)}.
             </p>
           )}
         </fieldset>
@@ -252,6 +283,9 @@ export function MenuBoard({
               const left = leftOf(i);
               const out = left !== null && left <= 0;
               const n = qty[i.id] ?? 0;
+              // the most this person can add: the per-person limit, or what is left for the day
+              const most = Math.min(limitOf(i), left ?? Infinity);
+              const atMost = n > 0 && n >= most;
               return (
                 <li key={i.id} className="menu-row grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-3 py-3 sm:px-4">
                   <div className="min-w-0">
@@ -277,10 +311,15 @@ export function MenuBoard({
                     <span className="w-8 text-center text-lg font-semibold tabular-nums" aria-live="polite" aria-label={`${n} in your order`}>
                       {n}
                     </span>
-                    <button type="button" className="stepper" aria-label={`Add one ${i.name}`} onClick={() => bump(i, 1)} disabled={out || stock === null}>
+                    <button type="button" className="stepper" aria-label={`Add one ${i.name}`} onClick={() => bump(i, 1)} disabled={out || stock === null || atMost}>
                       +
                     </button>
                   </div>
+                  {atMost && !itemMsg && (
+                    <p className="col-span-2 text-sm font-semibold" role="status">
+                      {most === limitOf(i) && i.cap !== null ? `${most} is the most one person can order.` : `That is all that is left for ${dayLabel(day)}.`}
+                    </p>
+                  )}
                   {itemMsg?.id === i.id && (
                     <p className="err col-span-2" role="alert">
                       {itemMsg.msg}
@@ -293,7 +332,7 @@ export function MenuBoard({
         </section>
       </div>
 
-      <form ref={formRef} onSubmit={order} noValidate className="order-form rounded-md border-2 border-[#1e1b18] bg-[var(--paper)] p-4 text-[#1e1b18] sm:p-5 lg:sticky lg:bottom-20 lg:self-end" style={{ boxShadow: "var(--shadow-paper)" }}>
+      <form ref={formRef} onSubmit={order} noValidate className="order-form rounded-md border-2 border-[#1e1b18] bg-[var(--paper)] p-4 text-[#1e1b18] sm:p-5 lg:sticky lg:bottom-4 lg:self-end" style={{ boxShadow: "var(--shadow-paper)" }}>
         <h2 className="step-h">
           <span className="step-n" aria-hidden="true">3</span>
           Your order
@@ -322,14 +361,21 @@ export function MenuBoard({
             {err.msg}
           </p>
         )}
-        <label className="lbl" htmlFor="o-name">
-          Your name
-        </label>
-        <input id="o-name" className="field" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} autoComplete="name" required minLength={2} maxLength={80} aria-invalid={err?.field === "name"} aria-describedby={err?.field === "name" ? "o-err" : undefined} />
-        <label className="lbl" htmlFor="o-contact">
-          WhatsApp number or email
-        </label>
-        <input id="o-contact" className="field" value={form.contact} onChange={(e) => setForm({ ...form, contact: e.target.value })} autoComplete="on" required maxLength={120} aria-invalid={err?.field === "contact"} aria-describedby={err?.field === "contact" ? "o-err" : undefined} />
+        {/* side by side on a laptop, so the total and the button stay on the first screen */}
+        <div className="lg:grid lg:grid-cols-2 lg:items-end lg:gap-x-3">
+          <div>
+            <label className="lbl" htmlFor="o-name">
+              Your name
+            </label>
+            <input id="o-name" className="field" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} autoComplete="name" required minLength={2} maxLength={80} aria-invalid={err?.field === "name"} aria-describedby={err?.field === "name" ? "o-err" : undefined} />
+          </div>
+          <div>
+            <label className="lbl" htmlFor="o-contact">
+              WhatsApp or email
+            </label>
+            <input id="o-contact" className="field" value={form.contact} onChange={(e) => setForm({ ...form, contact: e.target.value })} autoComplete="on" required maxLength={120} aria-invalid={err?.field === "contact"} aria-describedby={err?.field === "contact" ? "o-err" : undefined} />
+          </div>
+        </div>
         <label className="lbl" htmlFor="o-note">
           Note for {laneName} (optional)
         </label>

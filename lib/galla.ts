@@ -1,6 +1,6 @@
 // The Galla: one merged inbox. The Hisaab counts and the list come from ONE statement, so they agree.
 import { createHash } from "node:crypto";
-import type { Q } from "./db";
+import { pgCode, type Q } from "./db";
 import { queueMail, isEmail } from "./email";
 import { baseUrl } from "./visitor";
 
@@ -24,8 +24,10 @@ const PRED = {
   prepare: `type = 'chit' and data->>'kind' = 'order' and status in ('new','read','replied','confirmed','paid')`,
   paid_today: `type = 'chit' and data->>'paid_at' is not null and ((data->>'paid_at')::timestamptz at time zone $3)::date = (now() at time zone $3)::date`,
   to_confirm: `((type = 'booking' and status = 'pending') or (type = 'chit' and data->>'kind' = 'order' and status in ('new','read','replied')))`,
+  // a booking the customer cancelled stays in front of the shop until the shop marks it seen
+  cust_cancelled: `type = 'booking' and status = 'cust_cancelled'`,
 } as const;
-const NEEDS_YOU = `(${PRED.to_confirm} or (${PRED.unanswered}))`;
+const NEEDS_YOU = `(${PRED.to_confirm} or (${PRED.unanswered}) or (${PRED.cust_cancelled}))`;
 /** Filter keys a Hisaab number can open as a list. */
 export const HISAAB_VIEWS = ["bk_today", "unanswered", "prepare", "paid_today", "to_confirm", "needs_you"] as const;
 
@@ -43,9 +45,13 @@ export async function feed(q: Q, scope: Scope, f: FeedFilter = {}) {
         c.search_text as hay, c.search as tsv, c.scene as scene
       from chits c where c.lane_id = any($1::uuid[]) and ($2::text is null or c.demo_sid = $2)
       union all
-      select 'booking', b.id, b.lane_id, case when b.archived then 'archived' else b.status end, b.created_at, b.updated_at,
+      select 'booking', b.id, b.lane_id,
+        case when b.archived then 'archived' when b.status = 'cancelled' and b.cancelled_by = 'customer' and b.replaced_by is null then 'cust_cancelled' else b.status end,
+        coalesce(b.cancelled_at, b.created_at), b.updated_at,
         jsonb_build_object('service', s.name, 'start', lower(b.slot), 'end', upper(b.slot), 'seat', b.seat, 'name', b.visitor_name,
-          'contact', b.visitor_contact, 'note', b.note, 'token', b.public_token, 'price', s.price_paise, 'prev', b.status),
+          'contact', b.visitor_contact, 'note', b.note, 'token', b.public_token, 'price', s.price_paise, 'prev', b.status,
+          'decline', b.decline_reason, 'cancelled_at', b.cancelled_at, 'auto', s.auto_confirm,
+          'moving_from', (select lower(ob.slot) from bookings ob where ob.id = b.replaces and ob.status in ('pending','confirmed'))),
         lower(coalesce(b.visitor_name,'') || ' ' || coalesce(b.visitor_contact,'') || ' ' || coalesce(b.note,'') || ' ' || (s.name->>'en')),
         to_tsvector('simple', coalesce(b.visitor_name,'') || ' ' || coalesce(b.note,'')), 'counter'
       from bookings b join services s on s.id = b.service_id
@@ -137,7 +143,9 @@ export async function applyOps(q: Q, scope: Scope, ops: Op[]) {
       results.push({ op_id: op.op_id, ok: true });
     } catch (e) {
       await q.query("rollback to savepoint op");
-      results.push({ op_id: op.op_id, ok: false, error: (e as Error).message.slice(0, 140) });
+      // a time someone else has booked since: said plainly, never as a database message
+      const msg = pgCode(e) === "23P01" ? "That time has been booked by someone else since, so this cannot be undone." : (e as Error).message.slice(0, 140);
+      results.push({ op_id: op.op_id, ok: false, error: msg });
     }
   }
   return results;
@@ -246,8 +254,13 @@ async function applyOne(q: Q, op: Op, lane: LaneLite, ownerId: string | null, de
     const set = (sql: string, params: unknown[] = []) => q.query(`update bookings set ${sql}, updated_at = now() where id = $1`, [op.id, ...params]);
     switch (op.kind) {
       case "confirm":
-        if (b.status !== "pending") throw new Error(`Booking already ${b.status}`);
+        if (b.status !== "pending") throw new Error(b.status === "cancelled" ? "The customer cancelled this booking, so it cannot be confirmed." : `This booking is already ${b.status}.`);
         await set("status = 'confirmed'");
+        // a move the shop had to confirm: the old booking goes only now, and points at this one
+        await q.query(
+          "update bookings set status = 'cancelled', replaced_by = $1, updated_at = now() where id = (select replaces from bookings where id = $1) and status in ('pending','confirmed')",
+          [op.id],
+        );
         if (!lane.is_demo && b.visitor_contact && isEmail(b.visitor_contact))
           await queueMail(q, {
             laneId: lane.id,
@@ -260,8 +273,8 @@ async function applyOne(q: Q, op: Op, lane: LaneLite, ownerId: string | null, de
           });
         return;
       case "decline":
-        if (!["pending", "confirmed"].includes(b.status)) throw new Error(`Booking already ${b.status}`);
-        await set("status = 'declined', note = coalesce(note,'') || $2", [p.reason ? `\n[declined: ${p.reason.slice(0, 120)}]` : ""]);
+        if (!["pending", "confirmed"].includes(b.status)) throw new Error(b.status === "cancelled" ? "The customer has already cancelled this booking." : `This booking is already ${b.status}.`);
+        await set("status = 'declined', decline_reason = $2", [(p.reason ?? "").slice(0, 200) || null]);
         return;
       case "done":
         await set("status = 'done'");
@@ -271,13 +284,19 @@ async function applyOne(q: Q, op: Op, lane: LaneLite, ownerId: string | null, de
         return;
       case "restore": {
         const st = p.status;
-        if (st === "archived" || !st) {
+        if (st === "archived" || st === "cust_cancelled" || !st) {
           await set("archived = false");
           return;
         }
         if (!BOOKING_STATUSES.includes(st)) throw new Error("bad status");
+        // undoing the confirm of a move brings the old booking back, so the customer never ends up with neither
+        if (st === "pending")
+          await q.query(
+            "update bookings set status = 'confirmed', replaced_by = null, updated_at = now() where replaced_by = $1 and status = 'cancelled' and id = (select replaces from bookings where id = $1)",
+            [op.id],
+          );
         // restoring a declined booking re-enters the exclusion constraint and can fail if the slot was taken
-        await set("status = $2, archived = false", [st]);
+        await set("status = $2, archived = false, decline_reason = case when $2 = 'declined' then decline_reason else null end", [st]);
         return;
       }
       default:

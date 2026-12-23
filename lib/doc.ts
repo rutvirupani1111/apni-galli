@@ -12,7 +12,7 @@ export type WindowItem = {
   blurb: string;
   price_paise?: number | null;
   stamp?: "sold" | "booked" | null;
-  motif: number; // code-drawn cover art, 0..7
+  motif: number; // code-drawn cover art, 0..11 (COVER_MOTIFS in components/art/kit.tsx)
   tag?: string;
 };
 
@@ -22,6 +22,8 @@ export type MapPin = { lat: number; lon: number; note?: string };
 export type LaneDoc = {
   name: string;
   nameHi?: string;
+  /** what the shop is, in the owner's own words ("Home bakery", "Kathak classes"); the trade's word when empty */
+  kind?: string;
   tagline: string;
   city: string;
   scenes: SceneSlug[];
@@ -43,6 +45,16 @@ export type LaneDoc = {
   placeholders: string[]; // doc paths still holding starter text; publish waits until empty
   showRemixes?: boolean;
 };
+
+/** Gallery words that fit the trade: a boutique reserves and sells pieces; a service is asked about, never "sold". */
+export function galleryWords(trade: string, price: boolean) {
+  const goods = trade === "boutique";
+  return {
+    ask: goods && price ? "Reserve this piece" : trade === "mehendi" ? "Ask about this design" : "Ask about this",
+    sold: goods ? "Sold" : "Not available now",
+    booked: "Booked up",
+  };
+}
 
 export const DENY_LABEL = /(pass(word)?|otp|one.?time|card\s*(no|number)|cvv|cvc|aadhaa?r|\bpan\b|pin\s*code\s*of\s*card|atm\s*pin|upi\s*pin|bank\s*account)/i;
 
@@ -107,14 +119,14 @@ export function sceneInfo(s: AnyScene, m: Modes): SceneInfo {
       return { label: "Home", title: "Home", action: "Go to the home page", blurb: "", hi: "मुख्य पेज" };
     case "counter":
       return m.counterMode === "booking"
-        ? { label: "Book", title: m.trade === "tutor" ? "Book a class" : "Book a slot", action: m.trade === "tutor" ? "Book a class" : "Book a slot", blurb: "Choose a free time and book it.", hi: "बुकिंग" }
+        ? { label: "Book", title: m.trade === "tutor" ? "Book a class" : "Book a slot", action: m.trade === "tutor" ? "Book a class" : "Book a slot", blurb: "Choose a time and book it.", hi: "बुकिंग" }
         : { label: "Ask", title: "Ask a question", action: "Ask a question", blurb: "Send your date and details. The reply comes to your own page.", hi: "सवाल पूछें" };
     case "menu":
       return m.menuMode === "menu"
         ? { label: "Order", title: "Order", action: "Order for pickup", blurb: "Order for pickup. Each item has a daily limit.", hi: "ऑर्डर" }
         : { label: "Shop", title: "Reserve a piece", action: "Reserve a piece", blurb: "Reserve a piece before it sells.", hi: "ख़रीदें" };
     case "window":
-      return { label: "Gallery", title: "Our work", action: "See our work", blurb: "See what we make.", hi: "हमारा काम" };
+      return { label: "Gallery", title: "Gallery", action: "See our work", blurb: "See what we make.", hi: "हमारा काम" };
     case "postbox":
       return { label: "Updates", title: "Get updates by email", action: "Get updates", blurb: "Get an email when there is news.", hi: "अपडेट" };
     case "notice":

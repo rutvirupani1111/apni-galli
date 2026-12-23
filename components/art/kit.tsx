@@ -205,25 +205,36 @@ export function Signboard({
   fill?: string;
   ink?: string;
 }) {
-  const r = mulberry32(seed);
+  void seed;
   const pad = 10;
   const inner = { x: x + 8, y: y + 8, w: w - 16, h: h - 16 };
   const devaFirst = kit.lettering === 2 && !!hi;
   const main = devaFirst ? hi! : name;
-  const sub = devaFirst ? name : hi;
   const motifW = h * 0.42;
   const room = w - 2 * pad - 2 * motifW - 8;
-  const len = Math.max(4, [...main].length);
-  const fs = Math.min(h * (sub ? 0.42 : 0.52), room / (len * (devaFirst ? 0.62 : 0.54)));
-  const sfs = Math.min(h * 0.2, (room * 1.15) / Math.max(4, [...(sub ?? "")].length * 0.55));
+  // a long name goes on two lines, split at the space nearest the middle, instead of shrinking past reading size
+  const words = main.split(/\s+/);
+  let lines = [main];
+  if ([...main].length > 16 && words.length > 1) {
+    let best = 1;
+    let diff = Infinity;
+    for (let i = 1; i < words.length; i++) {
+      const a = words.slice(0, i).join(" ").length;
+      const d = Math.abs(a - (main.length - a - 1));
+      if (d < diff) {
+        diff = d;
+        best = i;
+      }
+    }
+    lines = [words.slice(0, best).join(" "), words.slice(best).join(" ")];
+  }
+  // a two-line name leaves no room for the second script
+  const sub = lines.length > 1 ? undefined : devaFirst ? name : hi;
+  const subDeva = !!sub && /[\u0900-\u097F]/.test(sub);
+  const len = Math.max(4, ...lines.map((l) => [...l].length));
+  const fs = Math.min((h * (sub ? 0.42 : 0.52)) / (lines.length > 1 ? 1.5 : 1), room / (len * (devaFirst ? 0.62 : 0.54)));
+  const sfs = Math.min(h * (subDeva ? 0.24 : 0.2), (room * 1.15) / Math.max(4, [...(sub ?? "")].length * (subDeva ? 0.62 : 0.55)));
   const family = kit.lettering === 1 ? "var(--f-mast), var(--f-body-deva), serif" : "var(--f-sign), var(--f-body-deva), serif";
-  const chip = [
-    [x + w, y],
-    [x + w - 10 - r() * 8, y],
-    [x + w - 6 - r() * 4, y + 5 + r() * 3],
-    [x + w - 2, y + 4 + r() * 4],
-    [x + w, y + 12 + r() * 6],
-  ];
   const Motif = MOTIFS[kit.motif % 4];
   const cy = y + h / 2;
   return (
@@ -254,22 +265,31 @@ export function Signboard({
           <circle cx={cx - 0.8} cy={cyy - 0.8} r="0.9" fill="#fff" />
         </g>
       ))}
-      <polygon points={chip.map((p) => p.join(",")).join(" ")} fill="#1e1b18" />
       <g style={{ fill: V(ink), color: V(ink) }} opacity="0.92">
         {Motif(x + pad + motifW / 2 + 2, cy, motifW / 2)}
         {Motif(x + w - pad - motifW / 2 - 2, cy, motifW / 2)}
       </g>
-      <text
-        x={x + w / 2}
-        y={sub ? cy + fs * 0.05 : cy + fs * 0.34}
-        textAnchor="middle"
-        style={{ fill: V(ink), fontFamily: family, fontSize: fs }}
-      >
-        {main}
-      </text>
+      {lines.map((line, i) => (
+        <text
+          key={i}
+          x={x + w / 2}
+          y={lines.length > 1 ? cy - fs * 0.18 + i * fs * 1.02 : sub ? cy + fs * 0.05 : cy + fs * 0.34}
+          textAnchor="middle"
+          style={{ fill: V(ink), fontFamily: family, fontSize: fs }}
+        >
+          {line}
+        </text>
+      ))}
       {sub && (
-        <text x={x + w / 2} y={cy + fs * 0.05 + sfs * 1.25} textAnchor="middle" style={{ fill: V(ink), fontFamily: "var(--f-mono), monospace", fontSize: sfs, letterSpacing: "0.12em" }}>
-          {sub.toUpperCase()}
+        // Devanagari keeps its joined top line: no letter spacing and no capitals, in its own typeface
+        <text
+          x={x + w / 2}
+          y={cy + fs * 0.05 + sfs * 1.25}
+          textAnchor="middle"
+          lang={subDeva ? "hi" : undefined}
+          style={subDeva ? { fill: V(ink), fontFamily: "var(--f-body-deva), serif", fontSize: sfs } : { fill: V(ink), fontFamily: "var(--f-mono), monospace", fontSize: sfs, letterSpacing: "0.12em" }}
+        >
+          {subDeva ? sub : sub.toUpperCase()}
         </text>
       )}
     </g>
@@ -562,13 +582,16 @@ export function Terrazzo({ x, y, w, h, seed = 9 }: { x: number; y: number; w: nu
   );
 }
 
+/** How many code-drawn covers there are (0..COVER_MOTIFS-1). */
+export const COVER_MOTIFS = 12;
+
 /** Code-drawn cover plates for Window items (mehendi patterns, sweets, prints). */
 export function CoverMotif({ motif, w = 200, h = 260, seed = 1 }: { motif: number; w?: number; h?: number; seed?: number }) {
   const r = mulberry32(seed + motif * 97);
   const cx = w / 2;
   const cy = h / 2;
   const ink = mix(V("brick"), 80, "#3b1d0e");
-  switch (motif % 8) {
+  switch (motif % COVER_MOTIFS) {
     case 0: // mandala of petals
       return (
         <g>
@@ -614,19 +637,39 @@ export function CoverMotif({ motif, w = 200, h = 260, seed = 1 }: { motif: numbe
           ))}
         </g>
       );
-    case 4: // two peacocks
+    case 4: {
+      // a peacock with its tail open, drawn as a mehendi line motif
+      const fx = cx;
+      const fy = h * 0.66;
+      const R = w * 0.4;
       return (
-        <g fill={ink}>
-          {[-1, 1].map((d) => (
-            <g key={d} transform={`translate(${cx + d * w * 0.18} ${cy}) scale(${d} 1)`}>
-              <path d={`M0 30 C-10 0 0 -30 10 -40 C14 -46 20 -44 18 -38 C10 -30 8 -10 12 30Z`} />
-              {Array.from({ length: 5 }, (_, i) => (
-                <circle key={i} cx={-18 - i * 6} cy={30 - i * 14} r="5" fill="none" stroke={ink} strokeWidth="1.6" />
-              ))}
+        <g stroke={ink} strokeLinecap="round" strokeLinejoin="round">
+          {Array.from({ length: 11 }, (_, i) => {
+            const a = ((-75 + i * 15) * Math.PI) / 180;
+            const ex = fx + Math.sin(a) * R;
+            const ey = fy - Math.cos(a) * R;
+            const deg = -75 + i * 15;
+            return (
+              <g key={i}>
+                <path d={`M${fx} ${fy} L${fx + Math.sin(a) * (R - 14)} ${fy - Math.cos(a) * (R - 14)}`} strokeWidth="1.4" fill="none" />
+                <ellipse cx={ex} cy={ey} rx="9" ry="14" transform={`rotate(${deg} ${ex} ${ey})`} fill="none" strokeWidth="1.8" />
+                <ellipse cx={ex} cy={ey} rx="4" ry="6.5" transform={`rotate(${deg} ${ex} ${ey})`} fill={ink} stroke="none" />
+              </g>
+            );
+          })}
+          <path d={`M${fx - 4} ${fy + 26} C${fx - 26} ${fy + 8} ${fx - 20} ${fy - 26} ${fx - 2} ${fy - 30} C${fx + 2} ${fy - 44} ${fx + 4} ${fy - 62} ${fx + 12} ${fy - 72} C${fx + 18} ${fy - 80} ${fx + 30} ${fy - 74} ${fx + 24} ${fy - 66} C${fx + 16} ${fy - 58} ${fx + 14} ${fy - 40} ${fx + 18} ${fy - 24} C${fx + 24} ${fy - 4} ${fx + 18} ${fy + 18} ${fx - 4} ${fy + 26}Z`} fill={ink} strokeWidth="1.5" />
+          <path d={`M${fx + 27} ${fy - 72} l9 3 l-9 3`} fill={ink} strokeWidth="1.2" />
+          <circle cx={fx + 19} cy={fy - 72} r="1.6" fill="#fff4e0" stroke="none" />
+          {[-8, 0, 8].map((dx, i) => (
+            <g key={i}>
+              <path d={`M${fx + 16} ${fy - 78} L${fx + 16 + dx} ${fy - 92}`} strokeWidth="1.2" fill="none" />
+              <circle cx={fx + 16 + dx} cy={fy - 94} r="2.6" fill={ink} stroke="none" />
             </g>
           ))}
+          <path d={`M${fx - 30} ${fy + 34} H${fx + 30}`} strokeWidth="2" fill="none" />
         </g>
       );
+    }
     case 5: // minimal caps
       return (
         <g fill="none" stroke={ink} strokeWidth="2">
@@ -647,6 +690,78 @@ export function CoverMotif({ motif, w = 200, h = 260, seed = 1 }: { motif: numbe
           ))}
         </g>
       );
+    case 8: {
+      // kaju katli: silver-topped diamonds on a steel plate
+      const rows: [number, number[]][] = [
+        [cy - 30, [cx - 36, cx, cx + 36]],
+        [cy - 4, [cx - 54, cx - 18, cx + 18, cx + 54]],
+        [cy + 22, [cx - 36, cx, cx + 36]],
+      ];
+      return (
+        <g stroke={ink} strokeLinejoin="round">
+          <ellipse cx={cx} cy={cy} rx={w * 0.4} ry={w * 0.31} fill="#e6e1d6" strokeWidth="2" />
+          <ellipse cx={cx} cy={cy} rx={w * 0.33} ry={w * 0.25} fill="none" strokeWidth="1" opacity="0.5" />
+          {rows.flatMap(([y, xs], j) =>
+            xs.map((x, i) => (
+              <g key={`${j}-${i}`}>
+                <path d={`M${x} ${y - 12} L${x + 17} ${y} L${x} ${y + 12} L${x - 17} ${y}Z`} fill="#f4efe4" strokeWidth="1.6" />
+                <path d={`M${x} ${y - 7} L${x + 9} ${y} L${x} ${y + 7} L${x - 9} ${y}Z`} fill="#cfd2d6" stroke="none" />
+              </g>
+            )),
+          )}
+        </g>
+      );
+    }
+    case 9: {
+      // gulab jamun in syrup, in a round steel tin seen from above
+      const balls: [number, number][] = [[cx, cy], ...Array.from({ length: 6 }, (_, i) => [cx + Math.cos((i * Math.PI) / 3) * 34, cy + Math.sin((i * Math.PI) / 3) * 34] as [number, number])];
+      return (
+        <g stroke={ink}>
+          <circle cx={cx} cy={cy} r={w * 0.37} fill="#e6e1d6" strokeWidth="2" />
+          <circle cx={cx} cy={cy} r={w * 0.31} fill="#d8a24a" strokeWidth="1.5" />
+          {balls.map(([x, y], i) => (
+            <g key={i}>
+              <circle cx={x} cy={y} r="15" fill="#6e2f14" strokeWidth="1.6" />
+              <ellipse cx={x - 5} cy={y - 6} rx="4.5" ry="2.6" fill="#b5653a" stroke="none" />
+            </g>
+          ))}
+        </g>
+      );
+    }
+    case 10: {
+      // chikki: three slabs of sesame and peanut brittle
+      return (
+        <g stroke={ink} strokeLinejoin="round">
+          {[
+            [cy - 46, -4],
+            [cy - 4, 3],
+            [cy + 38, -2],
+          ].map(([y, rot], j) => (
+            <g key={j} transform={`rotate(${rot} ${cx} ${y + 16})`}>
+              <rect x={cx - 62} y={y} width="124" height="34" rx="4" fill={j === 1 ? "#b9772f" : "#c98a3a"} strokeWidth="1.8" />
+              {Array.from({ length: 14 }, (_, i) => (
+                <ellipse key={i} cx={cx - 52 + (i % 7) * 17 + (j % 2) * 6} cy={y + 10 + Math.floor(i / 7) * 14} rx={i % 3 === 0 ? 4 : 2.4} ry={i % 3 === 0 ? 3 : 1.4} fill="#f3e2b8" stroke="none" />
+              ))}
+            </g>
+          ))}
+        </g>
+      );
+    }
+    case 11: {
+      // methi thepla: a stack of flatbreads with a bowl of chhundo
+      return (
+        <g stroke={ink} strokeLinejoin="round">
+          {[3, 2, 1, 0].map((k) => (
+            <ellipse key={k} cx={cx - 10} cy={cy + 30 - k * 10} rx={w * 0.33} ry={w * 0.11} fill={k === 0 ? "#ecc679" : "#e0b464"} strokeWidth="1.8" />
+          ))}
+          {Array.from({ length: 16 }, (_, i) => (
+            <circle key={i} cx={cx - 10 + Math.cos(i * 2.4) * (12 + (i % 4) * 12)} cy={cy + Math.sin(i * 2.4) * (4 + (i % 4) * 3.4)} r="2.2" fill="#4f7a3a" stroke="none" />
+          ))}
+          <path d={`M${cx + 30} ${cy - 44} q22 26 44 0 Z`} fill="#e6e1d6" strokeWidth="1.8" />
+          <ellipse cx={cx + 52} cy={cy - 44} rx="22" ry="6" fill="#d9922e" strokeWidth="1.6" />
+        </g>
+      );
+    }
     default: // initials in a hidden circle
       return (
         <g>

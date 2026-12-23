@@ -24,6 +24,8 @@ const ERRORS: Record<string, string> = {
   exists: "There is already an account with this email. Please log in.",
   rate_login: "Too many tries. Please wait 15 minutes and try again.",
   wrong: "The email or password is wrong.",
+  rate_reset: "Too many tries. Please wait 15 minutes and try again.",
+  code: "The email or recovery code is wrong.",
 };
 
 async function signup(f: FormData) {
@@ -59,6 +61,29 @@ async function login(f: FormData) {
   redirect(next);
 }
 
+/** A forgotten password: the one-time recovery code from the Studio sets a new one. The code is used up. */
+async function reset(f: FormData) {
+  "use server";
+  const email = String(f.get("email") ?? "").trim().toLowerCase();
+  const code = String(f.get("code") ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const pw = String(f.get("password") ?? "");
+  const err = (c: keyof typeof ERRORS) => redirect(`/login?mode=reset&err=${c}`);
+  if (!(await take(`reset:${await ipKey()}`, 5, 900))) err("rate_reset");
+  if (pw.length < 8 || pw.length > 200) err("password");
+  const r = await withSystem((q) => q.query<{ id: string; recovery_hash: string | null; is_demo: boolean }>("select id, recovery_hash, is_demo from owners where lower(email) = $1", [email]));
+  const o = r[0];
+  const ok = !!o && !o.is_demo && !!o.recovery_hash && code.length === 16 && (await checkPassword(code, o.recovery_hash).catch(() => false));
+  if (!ok) err("code");
+  const hash = await hashPassword(pw);
+  await withSystem(async (q) => {
+    await q.query("update owners set password_hash = $2, recovery_hash = null where id = $1", [o.id, hash]);
+    // every other device is logged out
+    await q.query("delete from sessions where owner_id = $1", [o.id]);
+  });
+  await createSession(o.id);
+  redirect("/studio?reset=1");
+}
+
 async function logout() {
   "use server";
   await destroySession();
@@ -69,6 +94,7 @@ export default async function Login({ searchParams }: { searchParams: Promise<Re
   const sp = await searchParams;
   const me = await currentOwner();
   const signupMode = sp.mode === "signup";
+  const resetMode = sp.mode === "reset";
   const next = back(sp.next ?? "/studio");
   const error = sp.err ? ERRORS[sp.err] : undefined;
   return (
@@ -92,7 +118,7 @@ export default async function Login({ searchParams }: { searchParams: Promise<Re
           </div>
         ) : (
           <>
-            <h1 className="mast t-mast mt-8">{signupMode ? "Create account" : "Log in"}</h1>
+            <h1 className="mast t-mast mt-8">{resetMode ? "Set a new password" : signupMode ? "Create account" : "Log in"}</h1>
             <nav className="mt-4 flex gap-2" aria-label="Log in or create an account">
               <a className="btn" aria-current={!signupMode ? "page" : undefined} aria-pressed={!signupMode} href={`/login?next=${encodeURIComponent(next)}`}>
                 Log in
@@ -106,6 +132,25 @@ export default async function Login({ searchParams }: { searchParams: Promise<Re
                 {error}
               </p>
             )}
+            {resetMode ? (
+              <form action={reset} className="chit mt-4 px-5 pb-5 pt-6">
+                <p className="text-sm text-[#4a4038]">Use the recovery code you made in the Studio. Each code works once.</p>
+                <label className="lbl" htmlFor="r-email">
+                  Email
+                </label>
+                <input id="r-email" name="email" type="email" required className="field" autoComplete="email" maxLength={160} />
+                <label className="lbl" htmlFor="r-code">
+                  Recovery code
+                </label>
+                <input id="r-code" name="code" required className="field font-mono uppercase" autoComplete="off" maxLength={24} placeholder="XXXX-XXXX-XXXX-XXXX" />
+                <label className="lbl" htmlFor="r-pw">
+                  New password (at least 8 characters)
+                </label>
+                <input id="r-pw" name="password" type="password" required minLength={8} className="field" autoComplete="new-password" />
+                <button className="cta mt-5 w-full">Set new password</button>
+                <p className="mt-3 text-sm text-[#4a4038]">No recovery code? Then the password cannot be reset yet. Keep trying the passwords you might have used.</p>
+              </form>
+            ) : (
             <form action={signupMode ? signup : login} className="chit mt-4 px-5 pb-5 pt-6">
               <input type="hidden" name="next" value={next} />
               {signupMode && (
@@ -125,8 +170,16 @@ export default async function Login({ searchParams }: { searchParams: Promise<Re
               </label>
               <input id="password" name="password" type="password" required minLength={signupMode ? 8 : 1} className="field" autoComplete={signupMode ? "new-password" : "current-password"} />
               <button className="cta mt-5 w-full">{signupMode ? "Create account" : "Log in"}</button>
+              {!signupMode && (
+                <p className="mt-3">
+                  <a className="tap underline" href="/login?mode=reset">
+                    Forgot your password?
+                  </a>
+                </p>
+              )}
               <p className="mt-3 text-sm text-[#4a4038]">Your password is stored so that even we cannot read it. You stay logged in for 30 days.</p>
             </form>
+            )}
           </>
         )}
       </div>

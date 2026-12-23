@@ -1,10 +1,12 @@
 "use client";
-// The inbox (the owner's front desk, "Galla" in the code). One merged inbox; every action applies on screen at once, goes into an
-// IndexedDB outbox with an op id, shows a 5-second undo, and flushes to the server in a batch when the undo
-// window closes. The server applies each op id once. The Hisaab counts come from the same query as the list.
+// The inbox (the owner's front desk, "Galla" in the code). One merged inbox. Every action applies on screen at once
+// (the row and the counts together), is kept in an IndexedDB outbox with an op id, and is sent to the server right
+// away, with keepalive so leaving the page does not drop it. Undo sends the inverse op. The server applies each op
+// id once. The counts come from the same query as the list.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { EmptyDesk } from "./EmptyDesk";
+import { DEMO_STEPS } from "@/lib/demoSteps";
 import { RowsSkeleton } from "./Skeleton";
 import { fmtDate, tzLabel } from "@/lib/time";
 import { UNPAID_HOURS } from "@/lib/orderrules";
@@ -22,6 +24,36 @@ const TILES: { label: string; key: keyof Hisaab; view: string }[] = [
 const VIEW_LABEL: Record<string, string> = { bk_today: "Today's bookings", unanswered: "Unanswered questions", prepare: "Orders to make", paid_today: "Paid today", needs_you: "Waiting for you", to_confirm: "To confirm" };
 // a row that an action closes leaves the open views at once (undo brings it back)
 const CLOSED = new Set(["archived", "done", "declined", "cancelled", "unsubscribed"]);
+
+/** "YYYY-MM-DD" of an instant in the shop's zone. */
+const dayIn = (iso: string | undefined | null, tz: string) => (iso ? new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date(iso)) : "");
+/** What one row adds to each count. Mirrors the server's predicates in lib/galla.ts, so an action moves the counts at once. */
+function countsOf(it: Item, tz: string): Hisaab {
+  const d = it.data;
+  const st = it.status;
+  const booking = it.type === "booking";
+  const order = it.type === "chit" && d.kind === "order";
+  const enquiry = it.type === "chit" && d.kind === "enquiry";
+  const today = dayIn(new Date().toISOString(), tz);
+  const to_confirm = (booking && st === "pending") || (order && ["new", "read", "replied"].includes(st)) ? 1 : 0;
+  const unanswered = enquiry && ["new", "read"].includes(st) ? 1 : 0;
+  const cancelled = booking && st === "cust_cancelled" ? 1 : 0;
+  return {
+    bookings_today: booking && ["pending", "confirmed"].includes(st) && dayIn(d.start, tz) === today ? 1 : 0,
+    unanswered,
+    to_prepare: order && ["new", "read", "replied", "confirmed", "paid"].includes(st) ? 1 : 0,
+    paid_today: it.type === "chit" && d.paid_at && dayIn(d.paid_at, tz) === today ? 1 : 0,
+    to_confirm,
+    needs_you: to_confirm || unanswered || cancelled ? 1 : 0,
+  };
+}
+function shift(h: Hisaab, before: Item, after: Item, tz: string): Hisaab {
+  const a = countsOf(before, tz);
+  const b = countsOf(after, tz);
+  const out = { ...h };
+  for (const k of Object.keys(out) as (keyof Hisaab)[]) out[k] = Math.max(0, out[k] + b[k] - a[k]);
+  return out;
+}
 type Op = { op_id: string; kind: string; type: Item["type"]; id: string; payload?: Record<string, string>; prev: string; at: number; label: string };
 
 const rs = (p: number) => "₹" + (p / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
@@ -103,18 +135,37 @@ function nextStatus(it: Item, kind: string, payload?: Record<string, string>): s
   return it.status;
 }
 
+/** The row as it looks once an op is applied: status, and the reply or payment it adds. */
+function applyLocal(it: Item, kind: string, payload?: Record<string, string>): Item {
+  const status = nextStatus(it, kind, payload);
+  let data = it.data;
+  if (kind === "reply") data = { ...data, replies: [...(data.replies ?? []), { body: payload?.body, at: new Date().toISOString() }] };
+  if (kind === "paid") data = { ...data, paid_at: data.paid_at ?? new Date().toISOString() };
+  // mirrors lib/galla.ts: bringing an order back to anything but paid clears its payment
+  if (kind === "restore" && it.type === "chit" && payload?.status !== "paid") data = { ...data, paid_at: null };
+  if (kind === "decline") data = { ...data, decline: payload?.reason || null };
+  return { ...it, status, data };
+}
+
 const TYPE_LABEL = { chit: "Question", booking: "Booking", subscriber: "Sign-up" };
+const UNDO_KINDS = new Set(["confirm", "decline", "paid", "done", "archive", "block"]);
 // form field keys from the starter forms, in the words the owner reads them
 const FIELD_NAMES: Record<string, string> = {
   name: "Name", contact: "WhatsApp or email", event_date: "Date", hands: "Hands", venue: "Venue", style: "Style",
   budget: "Budget", deadline: "Deadline", count: "How many", date: "Needed on", kind: "Type of shoot", level: "Level",
   msg: "Message", piece: "Piece", about: "About", note: "Note",
 };
-const PRESETS = ["We are fully booked that day", "We do not make this", "That address is outside our area"];
+// the reasons a shop gives, in words that fit what is being declined
+const PRESETS: Record<"booking" | "order" | "enquiry", string[]> = {
+  booking: ["Fully booked that day", "We are away that day", "Please choose another time"],
+  order: ["Sold out for that day", "We cannot make this order", "Please order for another day"],
+  enquiry: ["We are fully booked on that date", "We do not offer this", "That place is too far for us"],
+};
+const presetsFor = (it: Item) => PRESETS[it.type === "booking" ? "booking" : it.data.kind === "order" ? "order" : "enquiry"];
 /** Status words the owner reads. */
 const STATUS_LABEL: Record<string, string> = {
   new: "New", read: "Read", replied: "Replied", pending: "To confirm", confirmed: "Confirmed", paid: "Paid", done: "Done",
-  declined: "Declined", archived: "Archived", cancelled: "Cancelled", unsubscribed: "Unsubscribed",
+  declined: "Declined", archived: "Archived", cancelled: "Cancelled", unsubscribed: "Unsubscribed", cust_cancelled: "Cancelled by the customer",
 };
 function statusWord(it: Item) {
   if (it.type === "subscriber") return it.status === "pending" ? "Not confirmed" : (STATUS_LABEL[it.status] ?? it.status);
@@ -144,7 +195,7 @@ function subline(it: Item, tz: string) {
       d.fields?.msg ??
         orderedFields(d.fields)
           .filter(([k]) => k !== "name" && k !== "contact")
-          .map(([, v]) => (isDay(v) ? day(v) : String(v)))
+          .map(([k, v]) => (isDay(v) ? day(v) : typeof v === "number" ? `${FIELD_NAMES[k] ?? k.replace(/_/g, " ")}: ${v}` : String(v)))
           .join(" · "),
     );
   if (it.type === "booking") return `${d.service?.en} · ${when(d.start, tz)}`;
@@ -162,10 +213,13 @@ const statusTone: Record<string, string> = {
   archived: "var(--tin)",
   cancelled: "var(--tin)",
   unsubscribed: "var(--tin)",
+  cust_cancelled: "var(--sindoor)",
 };
 
 export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { desk: string; name: string; demo?: boolean; handle?: string | null; savedViews?: { id: string; name: string; filter: Record<string, string> }[] }) {
   const [items, setItems] = useState<Item[] | null>(null);
+  const itemsRef = useRef<Item[] | null>(null);
+  itemsRef.current = items;
   const [hisaab, setHisaab] = useState<Hisaab | null>(null);
   const [total, setTotal] = useState<number | null>(null);
   const [filter, setFilter] = useState<{ type: string; status: string; q: string; day: string }>({ type: "", status: "open", q: "", day: "" });
@@ -177,7 +231,6 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
   const [shakeId, setShakeId] = useState<string | null>(null);
   const [help, setHelp] = useState(false);
   const [declineFor, setDeclineFor] = useState<Item | null>(null);
-  const [coin, setCoin] = useState(0);
   const [reply, setReply] = useState("");
   const [views, setViews] = useState(initialViews ?? []);
   const [offline, setOffline] = useState(false);
@@ -189,27 +242,45 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
   const detailRef = useRef<HTMLElement>(null);
   const gPressed = useRef(0);
   const flushTimer = useRef<number | undefined>(undefined);
+  // the outbox in memory: the ref is the truth (an action can come before the next render), the state draws it
   const pendingRef = useRef<Op[]>([]);
-  pendingRef.current = pending;
+  const commit = useCallback((next: Op[]) => {
+    pendingRef.current = next;
+    setPending(next);
+  }, []);
+  const flushing = useRef(false);
+  const again = useRef(false);
+  const inflight = useRef<Set<string>>(new Set());
+  // a feed answer that left before the latest save landed is stale: it would undo the counts on screen
+  const gen = useRef(0);
+  const tzRef = useRef(tz);
+  tzRef.current = tz;
 
   const qs = useMemo(() => new URLSearchParams(Object.entries(filter).filter(([, v]) => v) as [string, string][]).toString(), [filter]);
 
   const load = useCallback(
     async (force = false) => {
+      const g = gen.current;
       try {
         const r = await fetch(`/api/galla/${desk}/feed?${qs}`, { headers: !force && etag.current ? { "If-None-Match": etag.current } : {}, cache: "no-store" });
         setOffline(false);
         if (r.status === 304) return;
         if (!r.ok) return;
+        if (g !== gen.current) return;
         etag.current = r.headers.get("ETag");
         const j = await r.json();
-        // pending local ops stay applied over the server copy until they flush
+        const zone = typeof j.tz === "string" ? j.tz : tzRef.current;
+        // ops not yet saved stay applied over the server copy, rows and counts alike
+        let h: Hisaab = j.hisaab;
         const local: Item[] = j.items.map((it: Item) => {
           const ops = pendingRef.current.filter((o) => o.id === it.id);
-          return ops.reduce((acc, o) => ({ ...acc, status: nextStatus(acc, o.kind, o.payload) }), it);
+          if (!ops.length) return it;
+          const after = ops.reduce((acc, o) => applyLocal(acc, o.kind, o.payload), it);
+          h = shift(h, it, after, zone);
+          return after;
         });
         setItems(local);
-        setHisaab(j.hisaab);
+        setHisaab(h);
         setTotal(typeof j.total === "number" ? j.total : null);
         if (typeof j.tz === "string") setTz(j.tz);
       } catch {
@@ -237,19 +308,39 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
     };
   }, [load]);
 
+  /** One POST of ops. keepalive: the request finishes even if the owner leaves the page or the phone closes the tab. */
+  const send = useCallback(
+    (ops: Op[]) => {
+      const body = JSON.stringify({ ops: ops.map(({ op_id, kind, type, id, payload }) => ({ op_id, kind, type, id, payload })) });
+      // browsers refuse a keepalive request over 64 KB; a batch that large goes as a normal request
+      return fetch(`/api/galla/${desk}/ops`, { method: "POST", keepalive: body.length < 60000, headers: { "content-type": "application/json" }, body });
+    },
+    [desk],
+  );
+  const stopped = useRef(false);
+
+  // one request at a time, in order: an undo always reaches the server after the action it undoes
   const flush = useCallback(async () => {
-    const ops = pendingRef.current;
-    if (!ops.length) return;
+    if (flushing.current) {
+      again.current = true;
+      return;
+    }
+    const ops = pendingRef.current.slice(0, 50);
+    if (!ops.length || stopped.current) return;
+    flushing.current = true;
+    ops.forEach((o) => inflight.current.add(o.op_id));
     try {
-      const r = await fetch(`/api/galla/${desk}/ops`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ops: ops.map(({ op_id, kind, type, id, payload }) => ({ op_id, kind, type, id, payload })) }),
-      });
+      const r = await send(ops);
+      if (r.status === 401 || r.status === 403 || r.status === 400) {
+        // not a network problem, so trying again will not help: the changes stay on this device and go after a reload
+        stopped.current = true;
+        setToast({ text: r.status === 400 ? "That change could not be saved. Please reload the page." : "Please log in again. Your changes are kept on this device until then.", error: true });
+        return;
+      }
       if (!r.ok) throw new Error(String(r.status));
       const j = (await r.json()) as { results: { op_id: string; ok: boolean; error?: string }[] };
       for (const res of j.results) {
-        await obDel(res.op_id);
+        obDel(res.op_id);
         if (!res.ok) {
           const op = ops.find((o) => o.op_id === res.op_id);
           if (op) {
@@ -261,79 +352,106 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
           }
         }
       }
-      setPending((p) => p.filter((o) => !j.results.some((x) => x.op_id === o.op_id)));
+      commit(pendingRef.current.filter((o) => !j.results.some((x) => x.op_id === o.op_id)));
+      gen.current++;
       setOffline(false);
       etag.current = null;
       load(true);
     } catch {
       setOffline(true);
-      flushTimer.current = window.setTimeout(flush, 4000);
+      window.clearTimeout(flushTimer.current);
+      flushTimer.current = window.setTimeout(() => flush(), 4000);
+    } finally {
+      ops.forEach((o) => inflight.current.delete(o.op_id));
+      flushing.current = false;
+      if (again.current) {
+        again.current = false;
+        if (pendingRef.current.length) flush();
+      }
     }
-  }, [desk, load]);
+  }, [send, load, commit]);
+
+  // leaving the page, or the phone putting the tab away: whatever is not saved yet goes now. The server applies
+  // each op id once, so an op already on its way is not applied twice.
+  useEffect(() => {
+    const go = () => {
+      if (pendingRef.current.length) send(pendingRef.current.slice(0, 50)).catch(() => {});
+    };
+    const hide = () => {
+      if (document.visibilityState === "hidden") go();
+    };
+    document.addEventListener("visibilitychange", hide);
+    window.addEventListener("pagehide", go);
+    return () => {
+      document.removeEventListener("visibilitychange", hide);
+      window.removeEventListener("pagehide", go);
+    };
+  }, [send]);
 
   // ops left in IndexedDB from a closed tab or a dropped network go out now
   useEffect(() => {
     obAll(desk).then((ops) => {
       if (ops.length) {
-        setPending(ops);
-        window.setTimeout(flush, 400);
+        commit([...ops.filter((o) => !pendingRef.current.some((p) => p.op_id === o.op_id)), ...pendingRef.current]);
+        window.setTimeout(() => flush(), 400);
       }
     });
-  }, [desk, flush]);
+  }, [desk, flush, commit]);
 
-  const scheduleFlush = useCallback(
-    (delay: number) => {
-      window.clearTimeout(flushTimer.current);
-      flushTimer.current = window.setTimeout(flush, delay);
-    },
-    [flush],
-  );
+  const scheduleFlush = useCallback(() => {
+    window.clearTimeout(flushTimer.current);
+    // the next tick, so several actions from one tap (archive selected) go in one request
+    flushTimer.current = window.setTimeout(() => flush(), 0);
+  }, [flush]);
 
   const act = useCallback(
-    (it: Item, kind: string, payload?: Record<string, string>, opts: { immediate?: boolean; quiet?: boolean } = {}) => {
+    (it: Item, kind: string, payload?: Record<string, string>, opts: { quiet?: boolean } = {}) => {
       const op: Op = { op_id: newId(), kind, type: it.type, id: it.id, payload, prev: it.status, at: Date.now(), label: `${kind} · ${title(it)}` };
-      setItems((xs) => xs?.map((x) => (x.id === it.id ? { ...x, status: nextStatus(x, kind, payload), data: kind === "reply" ? { ...x.data, replies: [...(x.data.replies ?? []), { body: payload?.body, at: new Date().toISOString() }] } : kind === "paid" ? { ...x.data, paid_at: new Date().toISOString() } : x.data } : x)) ?? null);
-      setPending((p) => [...p, op]);
+      // the row and the counts change together, before the server answers
+      const cur = itemsRef.current?.find((x) => x.id === it.id) ?? it;
+      const after = applyLocal(cur, kind, payload);
+      setItems((xs) => xs?.map((x) => (x.id === it.id ? applyLocal(x, kind, payload) : x)) ?? null);
+      setHisaab((h) => (h ? shift(h, cur, after, tzRef.current) : h));
+      commit([...pendingRef.current, op]);
       obPut({ ...op, desk });
-      if ((kind === "confirm" && it.type === "booking") || kind === "paid") {
-        if (!(document.documentElement.dataset.calm === "1" || matchMedia("(prefers-reduced-motion: reduce)").matches)) setCoin((c) => c + 1);
-      }
-      if (!opts.quiet) setToast({ text: { read: "Marked read", reply: "Reply sent", confirm: "Confirmed", decline: "Declined", paid: "Marked paid", done: "Marked done", archive: isOpenOrder(it) ? "Declined" : "Archived", block: "Sender blocked", restore: "Restored" }[kind] ?? kind, op });
-      scheduleFlush(opts.immediate ? 50 : 5000);
+      if (!opts.quiet)
+        setToast({ text: { read: "Marked read", reply: "Reply sent", confirm: "Confirmed", decline: "Declined", paid: "Marked paid", done: "Marked done", archive: it.status === "cust_cancelled" ? "Marked seen" : isOpenOrder(it) ? "Declined" : "Archived", block: "Sender blocked", restore: "Restored" }[kind] ?? kind, op });
+      scheduleFlush();
     },
-    [desk, scheduleFlush],
+    [desk, scheduleFlush, commit],
   );
 
   const undo = useCallback(
     (op?: Op) => {
-      const target = op ?? pendingRef.current[pendingRef.current.length - 1];
-      if (!target) {
-        // already flushed: send the inverse op
-        if (toast?.op) {
-          const it = items?.find((x) => x.id === toast.op!.id);
-          if (it) act(it, "restore", { status: toast.op.prev }, { immediate: true, quiet: true });
-          setToast({ text: "Undone" });
-        }
-        return;
-      }
-      if (pendingRef.current.some((o) => o.op_id === target.op_id)) {
-        setPending((p) => p.filter((o) => o.op_id !== target.op_id));
+      const target = op ?? toast?.op;
+      if (!target || !UNDO_KINDS.has(target.kind)) return;
+      const waiting = pendingRef.current.some((o) => o.op_id === target.op_id) && !inflight.current.has(target.op_id);
+      if (waiting) {
+        // not sent yet: it simply never goes
+        commit(pendingRef.current.filter((o) => o.op_id !== target.op_id));
         obDel(target.op_id);
-        setItems((xs) => xs?.map((x) => (x.id === target.id ? { ...x, status: target.prev } : x)) ?? null);
+        const cur = itemsRef.current?.find((x) => x.id === target.id);
+        if (cur) {
+          const back = { ...cur, status: target.prev, data: target.kind === "paid" ? { ...cur.data, paid_at: null } : cur.data };
+          setItems((xs) => xs?.map((x) => (x.id === target.id ? back : x)) ?? null);
+          setHisaab((h) => (h ? shift(h, cur, back, tzRef.current) : h));
+        }
       } else {
-        const it = items?.find((x) => x.id === target.id);
-        if (it) act(it, "restore", { status: target.prev }, { immediate: true, quiet: true });
+        // sent, or on its way: the inverse op follows it, in order
+        const it = itemsRef.current?.find((x) => x.id === target.id);
+        if (it) act(it, "restore", { status: target.prev }, { quiet: true });
       }
       setToast({ text: "Undone" });
     },
-    [act, items, toast],
+    [act, toast, commit],
   );
 
   useEffect(() => {
     if (!toast) return;
-    const t = window.setTimeout(() => setToast(null), 5000);
+    const t = window.setTimeout(() => setToast(null), 6000);
     return () => window.clearTimeout(t);
   }, [toast]);
+  const toastSaving = !!toast?.op && pending.some((o) => o.op_id === toast.op!.op_id);
 
   // the open views (and the Hisaab views) drop a row the moment an action closes it; "Sab" and "Archive" keep it
   const keepClosed = filter.status === "" || CLOSED.has(filter.status);
@@ -370,12 +488,13 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
         setReply("");
       }
       if (window.innerWidth < 1024) window.setTimeout(() => det?.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" }), 60);
-      if (it.type === "chit" && it.status === "new") act(it, "read", undefined, { quiet: true, immediate: true });
+      if (it.type === "chit" && it.status === "new") act(it, "read", undefined, { quiet: true });
     },
     [act, openId],
   );
 
   const primary = (it: Item) => {
+    if (it.type === "booking" && it.status === "cust_cancelled") return act(it, "archive");
     if (it.type === "booking" && it.status === "pending") return act(it, "confirm");
     if (it.type === "chit" && it.data.kind === "order" && ["new", "read"].includes(it.status)) return act(it, "confirm");
     if (it.type === "chit" && it.status === "new") return act(it, "read");
@@ -496,7 +615,8 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
   return (
     <div className="relative">
       {/* the four counts: each one opens exactly the rows it counts */}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-[repeat(4,1fr)_auto]" role="group" aria-label="Counts. Tap one to see those items.">
+      {demo && items !== null && items.length > 0 && <DemoChecklist items={items} />}
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="group" aria-label="Counts. Tap one to see those items.">
         {TILES.map((t) => {
           const on = filter.status === t.view;
           return (
@@ -504,7 +624,7 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
               key={t.view}
               type="button"
               aria-pressed={on}
-              className="hisaab-tile tin rounded-md px-3 py-2 text-left"
+              className="hisaab-tile rounded-md px-3 py-2 text-left"
               style={{ boxShadow: on ? "inset 0 0 0 3px var(--lane-a), var(--shadow-paper-sm)" : "var(--shadow-paper-sm)" }}
               onClick={() => setFilter(on ? { type: "", status: "open", q: "", day: "" } : { type: "", status: t.view, q: "", day: "" })}
             >
@@ -516,24 +636,10 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
             </button>
           );
         })}
-        <div className="relative hidden items-end justify-center sm:flex" aria-hidden="true">
-          {/* the galla box: a coin drops into its slot when a booking is confirmed or an order is paid */}
-          <svg key={`box-${coin}`} viewBox="0 0 70 56" className="relative z-[1] h-14 w-16" style={{ animation: coin ? "box-bump 700ms linear both" : undefined }}>
-            <rect x="4" y="22" width="62" height="32" rx="3" fill="#7a3b1e" stroke="#1e1b18" strokeWidth="2" />
-            <rect x="24" y="22" width="22" height="4" fill="#1e1b18" />
-            <path d="M8 30 h54" stroke="#c9962e" strokeWidth="1.5" strokeDasharray="2 3" />
-            <text x="35" y="45" textAnchor="middle" style={{ fontFamily: "var(--f-sign)", fontSize: 12, fill: "#fff4e0" }}>
-              गल्ला
-            </text>
-          </svg>
-          {coin > 0 && (
-            <span key={coin} className="absolute bottom-[30px] left-1/2 z-0 size-5 rounded-full border-2 border-[#7a5414] bg-[#c9962e]" style={{ marginLeft: -10, boxShadow: "inset 0 0 0 3px #f3d27a", animation: "coin-drop 700ms var(--spring-ui) forwards" }} />
-          )}
-        </div>
       </div>
       {hisaab && hisaab.needs_you > 0 && filter.status !== "needs_you" && (
         <button type="button" className="mt-2 min-h-11 text-left underline decoration-2 underline-offset-4" onClick={() => setFilter({ type: "", status: "needs_you", q: "", day: "" })}>
-          {hisaab.needs_you} {hisaab.needs_you === 1 ? "item needs" : "items need"} you: a reply or a confirmation
+          {hisaab.needs_you} {hisaab.needs_you === 1 ? "item needs" : "items need"} you. Show {hisaab.needs_you === 1 ? "it" : "them"}
         </button>
       )}
 
@@ -625,7 +731,7 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
           {(offline || pending.length > 0) && (
             <p className="flex items-center gap-2 text-xs" role="status">
               <span className="inline-block size-3 rounded-full bg-[var(--haldi)] ring-2 ring-[#1e1b18]" aria-hidden="true" />
-              {offline ? "Saved on this device. It will sync when you are back online." : `${pending.length} ${pending.length === 1 ? "change" : "changes"} waiting to send. You can still undo.`}
+              {offline ? "Saved on this device. It will be sent when you are back online." : `Saving ${pending.length} ${pending.length === 1 ? "change" : "changes"}…`}
             </p>
           )}
         </aside>
@@ -691,10 +797,10 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
               reply={reply}
               setReply={setReply}
               replyRef={replyRef}
-              onAct={(k, p) => (k === "decline" ? setDeclineFor(opened) : act(opened, k, p, { immediate: k === "reply" }))}
+              onAct={(k, p) => (k === "decline" ? setDeclineFor(opened) : act(opened, k, p))}
               sendReply={() => {
                 if (reply.trim()) {
-                  act(opened, "reply", { body: reply.trim() }, { immediate: true });
+                  act(opened, "reply", { body: reply.trim() });
                   setReply("");
                 }
               }}
@@ -718,11 +824,11 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
             </p>
             <p className="mt-1 text-sm">The customer sees this reason on their page.</p>
             <div className="mt-3 flex flex-col gap-2">
-              {PRESETS.map((p) => (
+              {presetsFor(declineFor).map((p, i) => (
                 <button
                   key={p}
                   className="btn justify-start"
-                  autoFocus={p === PRESETS[0]}
+                  autoFocus={i === 0}
                   onClick={() => {
                     act(declineFor, "decline", { reason: p });
                     setDeclineFor(null);
@@ -788,7 +894,8 @@ export function Galla({ desk, name, demo, handle, savedViews: initialViews }: { 
       {toast && (
         <div className="fixed bottom-4 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-md border-2 border-[#1e1b18] px-4 py-2" role="status" style={{ background: toast.error ? "var(--sindoor)" : "#1e1b18", color: "#fff4e0", animation: "plane-land 250ms var(--spring-ui) both" }}>
           <span>{toast.text}</span>
-          {toast.op && !toast.error && (
+          {toast.op && !toast.error && toastSaving && <span className="text-sm opacity-80">Saving…</span>}
+          {toast.op && !toast.error && !toastSaving && UNDO_KINDS.has(toast.op.kind) && (
             <button className="min-h-11 px-2 font-semibold text-[var(--haldi)] underline" onClick={() => undo(toast.op)}>
               Undo
             </button>
@@ -804,8 +911,9 @@ function Row({ it, tz, demo, i, active, selected, shake, onClick, onPrimary, onA
   const [fly, setFly] = useState(0);
   const start = useRef<{ x: number; y: number } | null>(null);
   const order = it.type === "chit" && it.data.kind === "order";
-  const canPrimary = (it.type === "booking" && it.status === "pending") || (it.type === "chit" && (it.status === "new" || (order && it.status === "read")));
-  const primaryLabel = it.type === "chit" && !order ? "Mark read" : "Confirm";
+  const custCancelled = it.type === "booking" && it.status === "cust_cancelled";
+  const canPrimary = custCancelled || (it.type === "booking" && it.status === "pending") || (it.type === "chit" && (it.status === "new" || (order && it.status === "read")));
+  const primaryLabel = custCancelled ? "Mark seen" : it.type === "chit" && !order ? "Mark read" : "Confirm";
   // an order nobody confirmed or paid is declined when it is closed, so its stock goes back
   const closeLabel = isOpenOrder(it) ? "Decline" : "Archive";
   const expiry = expiresIn(it, demo);
@@ -882,7 +990,7 @@ function Row({ it, tz, demo, i, active, selected, shake, onClick, onPrimary, onA
           {expiry && <span className="block text-sm font-semibold text-[var(--sindoor-ink)]">{expiry}</span>}
         </button>
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-          <span className="flex items-center gap-2 text-xs text-[#4a4038]">
+          <span className="flex flex-wrap items-center gap-2 text-sm text-[#4a4038]">
             <span className="rubber text-[#1e1b18]" style={{ background: `color-mix(in srgb, ${statusTone[it.status] ?? "var(--tin)"} 45%, transparent)` }}>
               {statusWord(it)}
             </span>
@@ -901,7 +1009,7 @@ function Row({ it, tz, demo, i, active, selected, shake, onClick, onPrimary, onA
                 {primaryLabel}
               </button>
             )}
-            {it.status !== "archived" && !CLOSED.has(it.status) && (
+            {it.status !== "archived" && !CLOSED.has(it.status) && !custCancelled && (
               <button
                 type="button"
                 className="btn"
@@ -1044,7 +1152,19 @@ function Detail({ it, tz, desk, reply, setReply, replyRef, onAct, sendReply }: {
           </p>
           <p className="mt-1 break-words">{d.contact}</p>
           {d.note && <p className="mt-1">Note: {d.note}</p>}
+          {d.moving_from && it.status === "pending" && (
+            <p className="mt-2 rounded border-2 border-dashed border-[#1e1b18] p-2 text-sm">
+              A change of time. Their booking on {when(d.moving_from, tz)} stays until you confirm this one, and is cancelled when you do.
+            </p>
+          )}
+          {it.status === "cust_cancelled" && <p className="mt-2 rounded border-2 border-[var(--sindoor)] p-2">The customer cancelled this booking. The time is free again.</p>}
+          {it.status === "declined" && d.decline && <p className="mt-2 text-sm">You declined it: {d.decline}</p>}
           <div className="mt-3 flex flex-wrap gap-2">
+            {it.status === "cust_cancelled" && (
+              <button className="cta" onClick={() => onAct("archive")}>
+                Mark seen
+              </button>
+            )}
             {it.status === "pending" && (
               <button className="cta" onClick={() => onAct("confirm")}>
                 Confirm
@@ -1060,7 +1180,7 @@ function Detail({ it, tz, desk, reply, setReply, replyRef, onAct, sendReply }: {
                 Mark done
               </button>
             )}
-            {it.status !== "archived" && (
+            {it.status !== "archived" && it.status !== "cust_cancelled" && (
               <button className="btn" onClick={() => onAct("archive")}>
                 Archive
               </button>
@@ -1143,5 +1263,67 @@ function PushToggle({ laneId }: { laneId: string }) {
     <button type="button" className="btn justify-start" aria-pressed={state === "on"} disabled={state === "busy"} onClick={toggle}>
       {state === "on" ? "Notifications on for this device" : state === "busy" ? "Please wait…" : "Turn on notifications"}
     </button>
+  );
+}
+
+/** On the demo inbox: the three demo steps as a checklist, ticked as each one is done here. */
+function DemoChecklist({ items }: { items: Item[] }) {
+  const [done, setDone] = useState<Record<string, boolean>>({});
+  // sent from the shop and waiting here: the step's next move is in the list, not in the shop
+  const [arrived, setArrived] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    let saved: Record<string, boolean> = {};
+    try {
+      saved = JSON.parse(sessionStorage.getItem("ag-demo-done") ?? "{}");
+    } catch {}
+    const now: Record<string, boolean> = {
+      order: items.some((i) => i.type === "chit" && i.data.kind === "order" && !!i.data.paid_at),
+      // a booking the shop had to confirm, and did: a free trial confirms itself, so it does not count
+      book: items.some((i) => i.type === "booking" && !i.data.auto && ["confirmed", "done"].includes(i.status)),
+      ask: items.some((i) => i.type === "chit" && i.data.kind === "enquiry" && (i.data.replies ?? []).length > 0),
+    };
+    const next = { ...saved };
+    for (const k of Object.keys(now)) if (now[k]) next[k] = true;
+    try {
+      sessionStorage.setItem("ag-demo-done", JSON.stringify(next));
+    } catch {}
+    setDone(next);
+    setArrived({
+      order: items.some((i) => i.type === "chit" && i.data.kind === "order"),
+      book: items.some((i) => i.type === "booking" && i.status === "pending"),
+      ask: items.some((i) => i.type === "chit" && i.data.kind === "enquiry"),
+    });
+  }, [items]);
+  const left = DEMO_STEPS.filter((s) => !done[s.key]).length;
+  return (
+    <section className="mb-4 rounded-md border-2 border-[var(--soot)] bg-[var(--chalk)] p-3 text-[#1e1b18] sm:p-4" aria-labelledby="demo-steps-h">
+      <h2 id="demo-steps-h" className="font-semibold">
+        {left ? `Demo steps: ${3 - left} of 3 done` : "All 3 demo steps done"}
+      </h2>
+      <ol className="mt-2 grid gap-2 lg:grid-cols-3">
+        {DEMO_STEPS.map((s, i) => (
+          <li key={s.key} className="flex items-start gap-2">
+            <span className={`mt-0.5 grid size-6 shrink-0 place-items-center rounded-full border-2 border-[#1e1b18] text-sm font-semibold ${done[s.key] ? "bg-[#1e1b18] text-[#fff4e0]" : ""}`} aria-hidden="true">
+              {done[s.key] ? "✓" : i + 1}
+            </span>
+            <span className="min-w-0 text-sm">
+              <span className="block font-semibold">
+                {s.title}
+                <span className="sr-only">{done[s.key] ? ", done" : ", not done yet"}</span>
+              </span>
+              <span className="block">{s.inbox}</span>
+              {!done[s.key] &&
+                (arrived[s.key] ? (
+                  <span className="block font-semibold">It is in the list below.</span>
+                ) : (
+                  <a className="tap font-semibold underline" href={s.href}>
+                    {s.button}
+                  </a>
+                ))}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }

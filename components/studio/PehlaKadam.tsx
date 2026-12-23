@@ -3,26 +3,68 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Facade } from "@/components/art/facades";
 import { KitDefs } from "@/components/art/kit";
-import { dna, newSeed, type Pins } from "@/lib/dna";
+import { dna, newSeed, VARIANT_COUNT, type Pins } from "@/lib/dna";
 import { triadVars } from "@/lib/palette";
 import { TRADES, HOURS_PRESETS, type TradeKey } from "@/lib/trades";
 import { WEEKDAYS_SHORT } from "@/lib/time";
 
 type Rule = { weekday: number; opens: string; closes: string };
-const slug = (s: string) =>
-  s
+/** A web address from a name, made of whole words: it is never cut in the middle of a word. */
+const slug = (s: string) => {
+  const full = s
     .toLowerCase()
     .normalize("NFKD")
     .replace(/[^\w\s-]/g, "")
     .trim()
     .replace(/[\s_]+/g, "-")
     .replace(/-+/g, "-")
-    .slice(0, 30)
     .replace(/^-|-$/g, "");
+  if (full.length <= 30) return full;
+  const cut = full.slice(0, 31);
+  const end = cut.lastIndexOf("-");
+  return (end >= 3 ? cut.slice(0, end) : full.slice(0, 30)).replace(/-$/, "");
+};
 
-const TZS = ["Asia/Kolkata", "Asia/Dubai", "Asia/Singapore", "Europe/London", "America/New_York", "America/Los_Angeles", "Australia/Sydney"];
+const GATE_FRONTS = VARIANT_COUNT.gate;
 
-export function PehlaKadam({ loggedIn, remix, host }: { loggedIn: boolean; remix: { handle: string; name: string; seed: number; pins: Pins } | null; host: string }) {
+// time zones in words; India is the default and needs no picker
+const TZS: [string, string][] = [
+  ["Asia/Kolkata", "India (IST)"],
+  ["Asia/Dubai", "Dubai"],
+  ["Asia/Singapore", "Singapore"],
+  ["Europe/London", "London"],
+  ["America/New_York", "New York"],
+  ["America/Los_Angeles", "Los Angeles"],
+  ["Australia/Sydney", "Sydney"],
+];
+const INDIA = /^Asia\/(Kolkata|Calcutta)$/;
+/** Half-hour times from 5 am to 11:30 pm, as "HH:MM" values with "10:30 am" labels. */
+const TIMES = Array.from({ length: 38 }, (_, i) => {
+  const m = 300 + i * 30;
+  const h24 = Math.floor(m / 60);
+  const mm = m % 60;
+  const h = h24 % 12 === 0 ? 12 : h24 % 12;
+  return [`${String(h24).padStart(2, "0")}:${String(mm).padStart(2, "0")}`, `${h}:${String(mm).padStart(2, "0")} ${h24 < 12 ? "am" : "pm"}`] as const;
+});
+/** Three seeds whose drawings differ in both colours and building, so the three designs never look alike. */
+function threeSeeds(): number[] {
+  const out: number[] = [];
+  const colours = new Set<number>();
+  const fronts = new Set<number>();
+  for (let i = 0; i < 80 && out.length < 3; i++) {
+    const s = newSeed();
+    const d = dna(s, {});
+    const front = d.variants.gate;
+    // each design gets its own colours, and a building not used yet while there are buildings left
+    if (i < 76 && (colours.has(d.palette) || (fronts.has(front) && fronts.size < GATE_FRONTS))) continue;
+    colours.add(d.palette);
+    fronts.add(front);
+    out.push(s);
+  }
+  return out;
+}
+
+export function PehlaKadam({ loggedIn, remix, host, emailOn = false }: { loggedIn: boolean; remix: { handle: string; name: string; seed: number; pins: Pins } | null; host: string; emailOn?: boolean }) {
   const [step, setStep] = useState(1);
   const [trade, setTrade] = useState<TradeKey | null>(null);
   const [name, setName] = useState("");
@@ -36,6 +78,7 @@ export function PehlaKadam({ loggedIn, remix, host }: { loggedIn: boolean; remix
   const [preset, setPreset] = useState<"day" | "evening" | "appointment">("day");
   const [rules, setRules] = useState<Rule[]>(HOURS_PRESETS.day.rules);
   const [tz, setTz] = useState("Asia/Kolkata");
+  const [tzOpen, setTzOpen] = useState(false);
   const [seeds, setSeeds] = useState<number[]>(() => (remix ? [remix.seed, remix.seed + 1, remix.seed + 2] : [1, 2, 3]));
   const [pick, setPick] = useState(0);
   const [lt, setLt] = useState("");
@@ -48,9 +91,11 @@ export function PehlaKadam({ loggedIn, remix, host }: { loggedIn: boolean; remix
 
   useEffect(() => {
     try {
-      setTz(Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata");
+      const here = Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata";
+      // Asia/Calcutta is the old name of the same zone
+      setTz(INDIA.test(here) ? "Asia/Kolkata" : here);
     } catch {}
-    if (!remix) setSeeds([newSeed(), newSeed(), newSeed()]);
+    if (!remix) setSeeds(threeSeeds());
   }, [remix]);
 
   useEffect(() => {
@@ -74,6 +119,8 @@ export function PehlaKadam({ loggedIn, remix, host }: { loggedIn: boolean; remix
   const d = useMemo(() => dna(seed, pins), [seed, pins]);
   const shownName = name || "Your shop";
 
+  const STEPS = ["Business", "Name", "Hours", "Design", ...(loggedIn ? [] : ["Account"])];
+  const last = STEPS.length;
   const next = () => {
     setErr("");
     if (step === 1 && !trade) return setErr("Choose the kind of business you run.");
@@ -82,8 +129,9 @@ export function PehlaKadam({ loggedIn, remix, host }: { loggedIn: boolean; remix
       if (!avail?.ok) return setErr(avail?.why || "Please wait while we check the address.");
       if (upi && !/^[\w.\-]{2,}@[a-zA-Z]{2,}$/.test(upi)) return setErr("A UPI ID looks like name@okbank.");
     }
-    setStep((s) => Math.min(4, s + 1));
+    setStep((s) => Math.min(last, s + 1));
   };
+  const pagesCount = trade ? TRADES[trade].scenes.filter((s) => s !== "postbox" || emailOn).length + 1 : 0;
 
   async function importLinks() {
     setLtMsg("Getting your links…");
@@ -132,13 +180,13 @@ export function PehlaKadam({ loggedIn, remix, host }: { loggedIn: boolean; remix
     <div className="grid gap-6 lg:grid-cols-[1fr_420px]" style={triadVars(d.palette) as React.CSSProperties}>
       <KitDefs awning={d.awning} />
       <section className="min-w-0">
-        <ol className="flex flex-wrap gap-x-3 gap-y-1 text-sm" aria-label={`Step ${step} of 4`}>
-          {["Business", "Name", "Hours", "Design"].map((s, i) => (
-            <li key={s} className="flex items-center gap-1.5" aria-current={step === i + 1 ? "step" : undefined}>
+        <ol className="grid max-w-xl gap-1 text-sm" style={{ gridTemplateColumns: `repeat(${last}, minmax(0, 1fr))` }} aria-label={`Step ${step} of ${last}`}>
+          {STEPS.map((s, i) => (
+            <li key={s} className="flex min-w-0 flex-col items-center gap-1 text-center" aria-current={step === i + 1 ? "step" : undefined}>
               <span className="grid size-7 place-items-center rounded-full border-2 border-[var(--soot)] font-semibold" style={{ background: step > i ? "var(--soot)" : "transparent", color: step > i ? "var(--chalk)" : "var(--soot)" }} aria-hidden="true">
                 {i + 1}
               </span>
-              <span className={step === i + 1 ? "font-semibold" : ""}>{s}</span>
+              <span className={`max-w-full truncate ${step === i + 1 ? "font-semibold" : ""}`}>{s}</span>
             </li>
           ))}
         </ol>
@@ -172,11 +220,25 @@ export function PehlaKadam({ loggedIn, remix, host }: { loggedIn: boolean; remix
 
           {step === 2 && (
             <div className="grid max-w-xl gap-3">
-              <h1 className="mast t-mast">Name and address</h1>
+              <h1 className="mast t-mast">Name and website address</h1>
               <label className="lbl" htmlFor="pk-name">
                 Your business name
               </label>
-              <input id="pk-name" className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} autoFocus />
+              <input
+                id="pk-name"
+                className="input"
+                value={name}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  if (err) setErr("");
+                }}
+                maxLength={60}
+                autoFocus
+                aria-describedby="pk-name-help"
+              />
+              <p id="pk-name-help" className="-mt-2 text-sm text-[var(--muted)]">
+                {name.length >= 50 ? `${name.length} of 60 letters` : "Up to 60 letters"}
+              </p>
               <label className="lbl" htmlFor="pk-hi">
                 Name in Hindi (optional)
               </label>
@@ -203,15 +265,29 @@ export function PehlaKadam({ loggedIn, remix, host }: { loggedIn: boolean; remix
               </p>
               <div className="grid gap-3 sm:grid-cols-3">
                 <label className="text-sm">
-                  <span className="block font-semibold">WhatsApp number</span>
+                  <span className="block font-semibold">
+                    WhatsApp number <span className="font-normal">(optional)</span>
+                  </span>
                   <input className="input" value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} inputMode="tel" autoComplete="tel" />
                 </label>
                 <label className="text-sm">
-                  <span className="block font-semibold">UPI ID</span>
-                  <input className="input" value={upi} onChange={(e) => setUpi(e.target.value.trim())} placeholder="name@okbank" />
+                  <span className="block font-semibold">
+                    UPI ID <span className="font-normal">(optional)</span>
+                  </span>
+                  <input
+                    className="input"
+                    value={upi}
+                    onChange={(e) => {
+                      setUpi(e.target.value.trim());
+                      if (err) setErr("");
+                    }}
+                    placeholder="name@okbank"
+                  />
                 </label>
                 <label className="text-sm">
-                  <span className="block font-semibold">City</span>
+                  <span className="block font-semibold">
+                    City <span className="font-normal">(optional)</span>
+                  </span>
                   <input className="input" value={city} onChange={(e) => setCity(e.target.value)} maxLength={60} />
                 </label>
               </div>
@@ -248,29 +324,41 @@ export function PehlaKadam({ loggedIn, remix, host }: { loggedIn: boolean; remix
                             <label className="flex min-h-11 items-center gap-2">
                               <input
                                 type="checkbox"
-                                className="size-5"
+                                className="size-5 accent-[#1e1b18]"
                                 checked={!!r}
                                 onChange={(e) => setRules(e.target.checked ? [...rules, { weekday: w, opens: "10:00", closes: "19:00" }] : rules.filter((x) => x.weekday !== w))}
                               />
                               <span className="font-semibold">{WEEKDAYS_SHORT[w]}</span>
                             </label>
                           </td>
-                          <td>{r && <input aria-label={`${WEEKDAYS_SHORT[w]} opens`} type="time" className="input" value={r.opens} onChange={(e) => setRules(rules.map((x) => (x.weekday === w ? { ...x, opens: e.target.value } : x)))} />}</td>
-                          <td>{r && <input aria-label={`${WEEKDAYS_SHORT[w]} closes`} type="time" className="input" value={r.closes} onChange={(e) => setRules(rules.map((x) => (x.weekday === w ? { ...x, closes: e.target.value } : x)))} />}</td>
+                          <td className="pr-1">{r && <TimeSelect label={`${WEEKDAYS_SHORT[w]} opens`} value={r.opens} onChange={(v) => setRules(rules.map((x) => (x.weekday === w ? { ...x, opens: v } : x)))} />}</td>
+                          <td>{r && <TimeSelect label={`${WEEKDAYS_SHORT[w]} closes`} value={r.closes} onChange={(v) => setRules(rules.map((x) => (x.weekday === w ? { ...x, closes: v } : x)))} />}</td>
                         </tr>
                       );
                     })}
                   </tbody>
                 </table>
               )}
-              <label className="mt-4 block text-sm">
-                <span className="block font-semibold">Time zone</span>
-                <select className="input max-w-xs" value={tz} onChange={(e) => setTz(e.target.value)}>
-                  {[...new Set([tz, ...TZS])].map((z) => (
-                    <option key={z}>{z}</option>
-                  ))}
-                </select>
-              </label>
+              {INDIA.test(tz) && !tzOpen ? (
+                <p className="mt-4 text-sm">
+                  Times are in India time (IST).{" "}
+                  <button type="button" className="tap underline" onClick={() => setTzOpen(true)}>
+                    Not in India?
+                  </button>
+                </p>
+              ) : (
+                <label className="mt-4 block text-sm">
+                  <span className="block font-semibold">Time zone</span>
+                  <select className="input max-w-xs" value={tz} onChange={(e) => setTz(e.target.value)}>
+                    {!TZS.some(([z]) => z === tz) && <option value={tz}>{tz.split("/").pop()?.replace(/_/g, " ")}</option>}
+                    {TZS.map(([z, label]) => (
+                      <option key={z} value={z}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <details className="mt-5 rounded-md border-2 border-dashed border-[var(--line)] p-3">
                 <summary className="cursor-pointer font-semibold">Add your links from Linktree (optional)</summary>
                 <div className="mt-2 flex flex-wrap gap-2">
@@ -306,12 +394,18 @@ export function PehlaKadam({ loggedIn, remix, host }: { loggedIn: boolean; remix
                   );
                 })}
               </div>
-              <button type="button" className="btn mt-3" onClick={() => setSeeds([newSeed(), newSeed(), newSeed()])}>
+              <button type="button" className="btn mt-3" onClick={() => setSeeds(threeSeeds())}>
                 Show 3 new designs
               </button>
-              {!loggedIn && (
-                <div className="chit mt-6 max-w-md px-5 pb-5 pt-6 text-[#1e1b18]">
-                  <p className="text-xl font-semibold">Save your website to an account</p>
+            </div>
+          )}
+
+          {step === 5 && !loggedIn && (
+            <div>
+              <h1 className="mast t-mast">Save your website</h1>
+              <p className="text-[var(--muted)]">Your website is kept in an account, so you can change it and read your inbox.</p>
+              <div className="chit mt-6 max-w-md px-5 pb-5 pt-6 text-[#1e1b18]">
+                  <p className="text-xl font-semibold">Your account</p>
                   <div className="mt-2 flex gap-2">
                     <button type="button" className="btn" aria-pressed={acct.mode === "signup"} onClick={() => setAcct({ ...acct, mode: "signup" })}>
                       New account
@@ -329,7 +423,6 @@ export function PehlaKadam({ loggedIn, remix, host }: { loggedIn: boolean; remix
                   </label>
                   <input id="pk-pw" type="password" className="field" value={acct.password} onChange={(e) => setAcct({ ...acct, password: e.target.value })} autoComplete={acct.mode === "signup" ? "new-password" : "current-password"} />
                 </div>
-              )}
             </div>
           )}
         </div>
@@ -344,7 +437,7 @@ export function PehlaKadam({ loggedIn, remix, host }: { loggedIn: boolean; remix
               Back
             </button>
           )}
-          {step < 4 ? (
+          {step < last ? (
             <button type="button" className="cta" onClick={next}>
               Next
             </button>
@@ -361,11 +454,27 @@ export function PehlaKadam({ loggedIn, remix, host }: { loggedIn: boolean; remix
         <div className="mx-auto max-w-[220px] lg:max-w-none" aria-hidden="true">
           <Facade scene="gate" ctx={{ dna: d, name: shownName, hi: nameHi || undefined, seed }} />
         </div>
-        <p className="mt-2 break-all text-center text-sm text-[var(--muted)]">
-          {handle ? `${host}/w/${handle}` : "Your website address shows here"}
-          {trade ? ` · ${TRADES[trade].scenes.length + 1} pages` : ""}
+        <p className="mt-2 text-center text-sm text-[var(--muted)]">
+          {/* only the address may break anywhere; "5 pages" stays in one piece */}
+          <span className="[overflow-wrap:anywhere]">{handle ? `${host}/w/${handle}` : "Your website address shows here"}</span>
+          {trade ? <span className="whitespace-nowrap"> · {pagesCount} pages</span> : ""}
         </p>
       </aside>
     </div>
+  );
+}
+
+/** A time picker in am and pm, in half hours. */
+function TimeSelect({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+  const known = TIMES.some(([v]) => v === value);
+  return (
+    <select aria-label={label} className="input" value={value} onChange={(e) => onChange(e.target.value)}>
+      {!known && <option value={value}>{value}</option>}
+      {TIMES.map(([v, l]) => (
+        <option key={v} value={v}>
+          {l}
+        </option>
+      ))}
+    </select>
   );
 }

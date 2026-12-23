@@ -7,6 +7,7 @@ import { ChitForm } from "@/components/lane/ChitForm";
 import { CoverMotif } from "@/components/lane/server";
 import { safeJsonLd } from "@/lib/jsonld";
 import { baseUrl } from "@/lib/visitor";
+import { galleryWords } from "@/lib/doc";
 
 export const revalidate = 300;
 // nothing is built ahead; each lane page is rendered on its first visit and then served from the CDN
@@ -28,8 +29,10 @@ export default async function ItemPage({ params }: { params: Promise<{ handle: s
   const it = lane?.doc.window.items.find((i) => i.id === item);
   if (!lane || !it) notFound();
   const jsonLd = { "@context": "https://schema.org", "@type": it.price_paise ? "Product" : "CreativeWork", name: it.title, description: it.blurb, url: `${baseUrl()}/w/${handle}/window/${it.id}`, ...(it.price_paise ? { offers: { "@type": "Offer", price: (it.price_paise / 100).toFixed(2), priceCurrency: "INR" } } : {}) };
-  const verb = lane.doc.menuMode === "catalogue" && it.price_paise ? "Reserve this piece" : "Ask about this";
-  const back = lane.doc.window.title || "Our work";
+  const words = galleryWords(lane.trade, !!it.price_paise);
+  const verb = words.ask;
+  const back = lane.doc.window.title || "Gallery";
+  const stampWord = it.stamp === "sold" ? words.sold : it.stamp === "booked" ? words.booked : null;
   return (
     <SceneRoot scene="window">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }} />
@@ -43,24 +46,32 @@ export default async function ItemPage({ params }: { params: Promise<{ handle: s
           <svg viewBox="0 0 200 260" className="absolute inset-0 h-full w-full" aria-hidden="true">
             <CoverMotif motif={it.motif} seed={lane.doc.seed} />
           </svg>
-          {it.stamp && <span className="absolute left-2 top-2 rounded-sm bg-[#1e1b18] px-2 py-0.5 text-sm font-semibold text-[#fff4e0]">{it.stamp === "sold" ? "Sold" : "Booked up"}</span>}
+          {stampWord && <span className="absolute left-2 top-2 rounded-sm bg-[#1e1b18] px-2 py-0.5 text-sm font-semibold text-[#fff4e0]">{stampWord}</span>}
         </div>
         <div className="min-w-0">
           <h1 className="mast t-mast outline-none">{it.title}</h1>
           {it.tag && <p className="mt-1 text-sm font-semibold">{it.tag}</p>}
-          {it.stamp && <p className="mt-1 font-semibold">{it.stamp === "sold" ? "Sold" : "Booked up for now"}</p>}
+          {it.stamp && <p className="mt-1 font-semibold">{it.stamp === "sold" ? words.sold : "Booked up for now"}</p>}
           <p className="mt-3 text-lg">{it.blurb}</p>
           {it.price_paise ? <p className="mt-3 inline-block rounded-sm border-2 border-[#1e1b18] bg-[var(--haldi)] px-2 text-xl font-semibold tabular-nums text-[#1e1b18]">{rupees(it.price_paise)}</p> : null}
           <div className="mt-6">
             {it.stamp === "sold" ? (
               <p className="text-[var(--muted)]">
-                This piece is sold. Want something like it?{" "}
+                {lane.trade === "boutique" ? "This piece is sold." : "This one is not available now."} Want something like it?{" "}
                 <a className="underline" href={`/w/${handle}#ask`}>
                   Ask a question
                 </a>
               </p>
+            ) : it.stamp === "booked" ? (
+              // booked up: no form asking to book it; one tap opens a question about another date
+              <details className="ask-later">
+                <summary className="cta">Ask about another date</summary>
+                <div className="mt-4">
+                  <ChitForm handle={handle} scene="window" fields={lane.doc.chitFields} prefill={{ msg: `Another date for: ${it.title}`, piece: it.title }} about={it.title} title="Ask about another date" demo={lane.isDemo} />
+                </div>
+              </details>
             ) : (
-              <ChitForm handle={handle} scene="window" fields={lane.doc.chitFields} prefill={{ msg: `${verb}: ${it.title}`, piece: it.title }} about={it.title} title={verb} />
+              <ChitForm handle={handle} scene="window" fields={lane.doc.chitFields} prefill={{ msg: `${verb}: ${it.title}`, piece: it.title }} about={it.title} title={verb} demo={lane.isDemo} />
             )}
           </div>
         </div>

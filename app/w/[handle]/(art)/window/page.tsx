@@ -7,7 +7,11 @@ export const revalidate = 300;
 export async function generateStaticParams() {
   return [];
 }
-export const metadata = { title: "Our work" };
+export async function generateMetadata({ params }: { params: Promise<{ handle: string }> }) {
+  const { handle } = await params;
+  const lane = await loadPublicLane(handle);
+  return lane ? { title: `Gallery: ${lane.doc.name}`, description: lane.doc.tagline, alternates: { canonical: `/w/${handle}/window` } } : {};
+}
 
 export default async function WindowPage({ params }: { params: Promise<{ handle: string }> }) {
   const { handle } = await params;

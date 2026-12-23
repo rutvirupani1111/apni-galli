@@ -11,6 +11,8 @@ export type StarterItem = { name: string; blurb: string; price_paise: number; da
 export type Trade = {
   key: TradeKey;
   label: string;
+  /** what a visitor reads on the shop's own pages: one short word for the trade */
+  short: string;
   hi: string;
   scenes: SceneSlug[];
   counterMode: "booking" | "enquiry";
@@ -30,6 +32,7 @@ const CONTACT: ChitField[] = [
 export const TRADES: Record<TradeKey, Trade> = {
   baker: {
     key: "baker",
+    short: "Home kitchen",
     label: "Home baker or tiffin cook",
     hi: "घर की रसोई",
     scenes: ["menu", "window", "postbox", "rooftop"],
@@ -46,6 +49,7 @@ export const TRADES: Record<TradeKey, Trade> = {
   },
   tutor: {
     key: "tutor",
+    short: "Teacher",
     label: "Tutor or teacher",
     hi: "गुरुजी",
     scenes: ["counter", "loft", "notice", "rooftop"],
@@ -62,6 +66,7 @@ export const TRADES: Record<TradeKey, Trade> = {
   },
   mehendi: {
     key: "mehendi",
+    short: "Mehendi artist",
     label: "Mehendi or makeup artist",
     hi: "मेहंदी",
     scenes: ["window", "counter", "postbox", "rooftop"],
@@ -81,6 +86,7 @@ export const TRADES: Record<TradeKey, Trade> = {
   },
   photo: {
     key: "photo",
+    short: "Photographer",
     label: "Photographer",
     hi: "फ़ोटोग्राफ़र",
     scenes: ["window", "counter", "rooftop"],
@@ -94,6 +100,7 @@ export const TRADES: Record<TradeKey, Trade> = {
   },
   designer: {
     key: "designer",
+    short: "Designer",
     label: "Designer or developer",
     hi: "डिज़ाइनर",
     scenes: ["window", "loft", "postbox", "rooftop"],
@@ -107,6 +114,7 @@ export const TRADES: Record<TradeKey, Trade> = {
   },
   boutique: {
     key: "boutique",
+    short: "Boutique",
     label: "Boutique or craft seller",
     hi: "बुटीक",
     scenes: ["window", "menu", "notice", "rooftop"],
@@ -120,6 +128,7 @@ export const TRADES: Record<TradeKey, Trade> = {
   },
   writer: {
     key: "writer",
+    short: "Writer",
     label: "Writer or musician",
     hi: "कलाकार",
     scenes: ["postbox", "notice", "window", "loft"],
@@ -133,6 +142,7 @@ export const TRADES: Record<TradeKey, Trade> = {
   },
   other: {
     key: "other",
+    short: "",
     label: "Something else",
     hi: "कुछ और",
     scenes: ["window", "counter", "notice", "rooftop"],

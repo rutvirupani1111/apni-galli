@@ -7,7 +7,7 @@ import { TRADES } from "@/lib/trades";
 import { ChitForm } from "@/components/lane/ChitForm";
 import { LiveText, SceneRoot, StatusPill, WalkLink } from "@/components/lane/client";
 import { CtaBeacon } from "@/components/lane/bits";
-import { Door, FacadeFor } from "@/components/lane/server";
+import { Door, FacadeFor, visibleScenes } from "@/components/lane/server";
 import { safeJsonLd } from "@/lib/jsonld";
 import { baseUrl } from "@/lib/visitor";
 
@@ -20,7 +20,7 @@ export async function generateStaticParams() {
 export async function generateMetadata({ params }: { params: Promise<{ handle: string }> }): Promise<Metadata> {
   const { handle } = await params;
   const lane = await loadPublicLane(handle);
-  if (!lane) return {};
+  if (!lane) return { title: "Page not found", robots: { index: false } };
   return {
     title: `${lane.doc.name}${lane.doc.city ? `, ${lane.doc.city}` : ""}`,
     description: lane.doc.tagline,
@@ -34,6 +34,7 @@ export default async function Gate({ params }: { params: Promise<{ handle: strin
   const lane = await loadPublicLane(handle);
   if (!lane) notFound();
   const doc = lane.doc;
+  const pages = visibleScenes(lane);
   const modes = { counterMode: doc.counterMode, menuMode: doc.menuMode, trade: lane.trade };
   const st = computeStatus({ tz: lane.tz, hours: lane.hours, closures: lane.closures }, new Date());
   const allowFile = ["mehendi", "designer", "photo"].includes(lane.trade);
@@ -48,7 +49,7 @@ export default async function Gate({ params }: { params: Promise<{ handle: strin
         ? { href: `/w/${handle}/counter`, label: asksDate ? "Ask about your date" : "Ask a question", scene: "counter" }
         : { href: "#ask", label: "Ask a question", scene: "gate" };
   // the second button: the question form below, unless the first button already asks a question
-  const other = doc.scenes.find((s) => s !== primary.scene && s !== "counter" && s !== "menu");
+  const other = pages.find((s) => s !== primary.scene && s !== "counter" && s !== "menu");
   const secondary = primary.label.startsWith("Ask") ? (other ? { href: `/w/${handle}/${other}`, label: sceneInfo(other, modes).action } : null) : { href: "#ask", label: "Ask a question" };
   const stillCan = booking ? "You can still book." : ordering ? "You can still order." : "You can still send a question.";
   const jsonLd = {
@@ -72,8 +73,7 @@ export default async function Gate({ params }: { params: Promise<{ handle: strin
       <section className="gate-hero mx-auto grid max-w-6xl gap-8 px-4 pt-6 md:grid-cols-[minmax(0,1fr)_minmax(0,300px)] md:items-start lg:grid-cols-[minmax(0,1fr)_minmax(0,400px)] lg:pt-10">
         <div className="min-w-0">
           <p className="text-sm text-[var(--muted)]">
-            {doc.city ? `${doc.city} · ` : ""}
-            {TRADES[lane.trade]?.label ?? lane.trade}
+            {[doc.kind || TRADES[lane.trade]?.short, doc.city].filter(Boolean).join(" · ")}
           </p>
           <h1 className="mast t-mast mt-1">{doc.name}</h1>
           {doc.nameHi && (
@@ -117,7 +117,7 @@ export default async function Gate({ params }: { params: Promise<{ handle: strin
           What you can do here
         </h2>
         <ul className="mt-5 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-          {doc.scenes.map((s) => {
+          {pages.map((s) => {
             const info = sceneInfo(s, modes);
             return (
               <li key={s} className="min-w-0">
@@ -142,7 +142,7 @@ export default async function Gate({ params }: { params: Promise<{ handle: strin
           <h2 className="sign text-3xl">Ask a question</h2>
           <p className="mt-2 max-w-prose text-[var(--muted)]">Your message goes straight to {doc.name}. You get a link to a page where their reply will appear.</p>
         </div>
-        <ChitForm handle={handle} scene="gate" fields={doc.chitFields} allowFile={allowFile} />
+        <ChitForm handle={handle} scene="gate" fields={doc.chitFields} allowFile={allowFile} demo={lane.isDemo} />
       </section>
     </SceneRoot>
   );

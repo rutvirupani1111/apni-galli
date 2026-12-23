@@ -7,6 +7,8 @@ import { Facade } from "@/components/art/facades";
 import { KitDefs } from "@/components/art/kit";
 import { Door, SCENE_ICON } from "@/components/lane/server";
 import { SiteHeader, SiteFooter } from "@/components/site";
+import { DEMO_STEPS } from "@/lib/demoSteps";
+import { emailLive } from "@/lib/email";
 
 export const revalidate = 600;
 export const metadata: Metadata = {
@@ -15,17 +17,18 @@ export const metadata: Metadata = {
   alternates: { canonical: "/" },
 };
 
+// the same three steps, in the same words, as /demo and the demo inbox
 const DEMOS = [
-  { handle: "meethi-rasoi", page: "menu", scene: "menu" as const, kind: "Bakery", line: "Order 2 boxes for Saturday and watch the stock go down.", button: "Open the bakery" },
-  { handle: "taal-studio", page: "counter", scene: "counter" as const, kind: "Dance class", line: "Book a trial class, then try the same time in a second tab. It cannot be booked twice.", button: "Open the dance class" },
-  { handle: "rangrez-mehendi", page: "counter", scene: "window" as const, kind: "Mehendi artist", line: "Ask about a wedding date, then reply to yourself from the demo inbox.", button: "Open the mehendi artist" },
+  { handle: "meethi-rasoi", scene: "menu" as const, kind: "Bakery", step: DEMO_STEPS[0] },
+  { handle: "taal-studio", scene: "counter" as const, kind: "Dance class", step: DEMO_STEPS[1] },
+  { handle: "rangrez-mehendi", scene: "window" as const, kind: "Mehendi artist", step: DEMO_STEPS[2] },
 ];
 
-const FEATURES: { scene: keyof typeof SCENE_ICON; title: string; line: string }[] = [
+const FEATURES: { scene: keyof typeof SCENE_ICON; title: string; line: string; email?: boolean }[] = [
   { scene: "window", title: "Gallery", line: "Photos of your work, each with its own page." },
-  { scene: "counter", title: "Bookings", line: "Time slots that never double-book, with reminders." },
+  { scene: "counter", title: "Bookings", line: "Time slots that are never booked twice. Customers add them to their calendar." },
   { scene: "menu", title: "Orders", line: "Daily stock limits and pickup days. Customers pay you by UPI." },
-  { scene: "postbox", title: "Updates", line: "Email sign-ups, confirmed by the customer." },
+  { scene: "postbox", title: "Updates", line: "Email sign-ups, confirmed by the customer.", email: true },
   { scene: "notice", title: "Links", line: "Your useful links in one place." },
   { scene: "loft", title: "About", line: "Your story and how you work." },
   { scene: "rooftop", title: "Contact", line: "WhatsApp, call, address and a map." },
@@ -70,7 +73,7 @@ export default async function Home() {
         <h2 id="demos" className="sign text-4xl">
           Try a demo shop
         </h2>
-        <p className="mt-2 max-w-prose text-[var(--muted)]">These are sample shops. Act as a customer, then open the demo inbox to see what the owner gets.</p>
+        <p className="mt-2 max-w-prose text-[var(--muted)]">Three sample shops. Act as a customer, then answer as the owner in the demo inbox.</p>
         <ul className="mt-6 grid gap-4 md:grid-cols-3">
           {DEMOS.map((dm) => {
             const l = lanes.find((x) => x.handle === dm.handle);
@@ -78,7 +81,7 @@ export default async function Home() {
             const d = dna(l.doc.seed, l.doc.pins);
             return (
               <li key={dm.handle} className="min-w-0" style={triadVars(d.palette) as React.CSSProperties}>
-                <a href={`/w/${dm.handle}/${dm.page}`} className="page-card flex h-full flex-col overflow-hidden rounded-md border-2 border-[var(--soot)] bg-[var(--paper)] text-[#1e1b18]">
+                <a href={dm.step.href} className="page-card flex h-full flex-col overflow-hidden rounded-md border-2 border-[var(--soot)] bg-[var(--paper)] text-[#1e1b18]">
                   <span className="page-card-art block aspect-[16/9] overflow-hidden border-b-2 border-[var(--soot)]" aria-hidden="true">
                     <Door scene={dm.scene} label="" />
                   </span>
@@ -87,8 +90,12 @@ export default async function Home() {
                       {dm.kind} · {l.doc.city}
                     </span>
                     <span className="text-xl font-semibold leading-tight">{l.doc.name}</span>
-                    <span className="mt-1 flex-1">{dm.line}</span>
-                    <span className="mt-3 inline-flex min-h-11 items-center font-semibold underline decoration-2 underline-offset-4">{dm.button}</span>
+                    <span className="mt-1">
+                      <span className="font-semibold">Step {DEMO_STEPS.indexOf(dm.step) + 1}: </span>
+                      {dm.step.shop}
+                    </span>
+                    <span className="mt-1 flex-1 text-sm">{dm.step.inbox}</span>
+                    <span className="mt-3 inline-flex min-h-11 items-center font-semibold underline decoration-2 underline-offset-4">{dm.step.button}</span>
                   </span>
                 </a>
               </li>
@@ -109,7 +116,7 @@ export default async function Home() {
           </h2>
           <p className="mt-2 max-w-prose">Pick the pages you need. You can change them any time.</p>
           <ul className="mt-6 grid gap-x-6 gap-y-6 sm:grid-cols-2 lg:grid-cols-4">
-            {FEATURES.map((f) => (
+            {FEATURES.filter((f) => !f.email || emailLive()).map((f) => (
               <li key={f.title} className="flex gap-3">
                 <span className="mt-0.5 h-8 w-10 shrink-0" aria-hidden="true">
                   {SCENE_ICON[f.scene]}
@@ -138,7 +145,7 @@ export default async function Home() {
           <p className="tabular-nums">₹960 · Not paid yet</p>
           <div className="mt-4 flex flex-wrap gap-2" aria-hidden="true">
             {["Reply", "Confirm", "Mark paid"].map((k, i) => (
-              <span key={k} className={i === 1 ? "cta pointer-events-none" : "btn pointer-events-none"}>
+              <span key={k} className={i === 1 ? "cta pointer-events-none !cursor-default" : "btn pointer-events-none !cursor-default"}>
                 {k}
               </span>
             ))}

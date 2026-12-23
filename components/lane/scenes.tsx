@@ -1,7 +1,7 @@
 // The pages of a shop. Each starts with one heading that says what the page is for; the drawing beside it is decoration.
 import type { PublicLane } from "@/lib/lane";
 import type { SceneSlug } from "@/lib/dna";
-import { sceneInfo } from "@/lib/doc";
+import { galleryWords, sceneInfo } from "@/lib/doc";
 import { rupees } from "@/lib/money";
 import { computeStatus, hoursSummary } from "@/lib/status";
 import { pickupDays } from "@/lib/pickup";
@@ -15,7 +15,7 @@ import { MapTap, PostboxForm } from "./bits";
 import { RaastaMap } from "./RaastaMap";
 import { EmptyBoard, EmptyHooks, EmptyNotes, EmptyRack } from "./Empty";
 import { SceneRoot, StatusPill, WalkLink } from "./client";
-import { CoverMotif, FacadeFor } from "./server";
+import { CoverMotif, FacadeFor, visibleScenes } from "./server";
 
 const modesOf = (lane: PublicLane) => ({ counterMode: lane.doc.counterMode, menuMode: lane.doc.menuMode, trade: lane.trade });
 
@@ -34,13 +34,13 @@ function SceneHead({ lane, scene, title, intro }: { lane: PublicLane; scene: Sce
   );
 }
 
-const STAMP = { sold: "Sold", booked: "Booked up" } as const;
 
 export function WindowScene({ lane }: { lane: PublicLane }) {
   const items = lane.doc.window.items;
   return (
     <SceneRoot scene="window">
       <section className="mx-auto max-w-6xl px-4 pt-6">
+        {lane.doc.window.title && lane.doc.window.title !== "Gallery" && <p className="pt-1 text-sm font-semibold uppercase tracking-wide text-[var(--muted)]">Gallery</p>}
         <SceneHead lane={lane} scene="window" title={lane.doc.window.title || sceneInfo("window", modesOf(lane)).title} />
         {items.length === 0 ? (
           <div className="mt-8">
@@ -50,7 +50,7 @@ export function WindowScene({ lane }: { lane: PublicLane }) {
                   {sceneInfo("counter", modesOf(lane)).action}
                 </WalkLink>
               )}
-              {lane.doc.scenes.includes("postbox") && (
+              {visibleScenes(lane).includes("postbox") && (
                 <WalkLink className="btn" href={`/w/${lane.handle}/postbox`}>
                   Get updates by email
                 </WalkLink>
@@ -66,14 +66,14 @@ export function WindowScene({ lane }: { lane: PublicLane }) {
                     <svg viewBox="0 0 200 260" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full transition-transform duration-300 group-hover:scale-[1.03]">
                       <CoverMotif motif={it.motif} seed={lane.doc.seed} />
                     </svg>
-                    {it.stamp && <span className="absolute left-2 top-2 rounded-sm bg-[#1e1b18] px-2 py-0.5 text-sm font-semibold text-[#fff4e0]">{STAMP[it.stamp]}</span>}
+                    {it.stamp && <span className="absolute left-2 top-2 rounded-sm bg-[#1e1b18] px-2 py-0.5 text-sm font-semibold text-[#fff4e0]">{galleryWords(lane.trade, !!it.price_paise)[it.stamp]}</span>}
                   </span>
                   <span className="block p-3">
                     <span className="block font-semibold leading-tight">{it.title}</span>
                     <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
                       {it.price_paise ? <span className="font-semibold tabular-nums">{rupees(it.price_paise)}</span> : null}
                       {it.tag && <span className="rounded-sm bg-[#1e1b18] px-1.5 text-xs text-[#fff4e0]">{it.tag}</span>}
-                      {it.stamp && <span className="sr-only">{STAMP[it.stamp]}</span>}
+                      {it.stamp && <span className="sr-only">{galleryWords(lane.trade, !!it.price_paise)[it.stamp]}</span>}
                     </span>
                   </span>
                 </WalkLink>
@@ -114,7 +114,7 @@ export function CounterScene({ lane, replaces }: { lane: PublicLane; replaces?: 
         {enquiry ? (
           <>
             <div>
-              <ChitForm handle={lane.handle} scene="counter" fields={doc.chitFields} allowFile={["mehendi", "designer", "photo"].includes(lane.trade)} />
+              <ChitForm handle={lane.handle} scene="counter" fields={doc.chitFields} allowFile={["mehendi", "designer", "photo"].includes(lane.trade)} demo={lane.isDemo} />
             </div>
             {svcs.length > 0 && (
               <div>
@@ -125,14 +125,15 @@ export function CounterScene({ lane, replaces }: { lane: PublicLane; replaces?: 
             )}
           </>
         ) : (
-          <>
-            <div>{svcs.length ? counter : <EmptyHooks />}</div>
-            <aside>
-              <h2 className="sign text-2xl">Have a question?</h2>
-              <p className="mb-4 mt-1 text-[var(--muted)]">Ask before you book. The reply comes to your own page.</p>
-              <ChitForm handle={lane.handle} scene="counter" fields={doc.chitFields} />
-            </aside>
-          </>
+          <div className="min-w-0 lg:col-span-2">
+            <div className="max-w-3xl">{svcs.length ? counter : <EmptyHooks />}</div>
+            {/* one job per page: booking comes first, a question is a closed panel below it */}
+            <details className="ask-later mt-10 max-w-3xl border-t-2 border-dashed border-[var(--line)] pt-4">
+              <summary className="btn">Have a question? Ask us</summary>
+              <p className="mb-4 mt-3 text-[var(--muted)]">Ask before you book. The reply comes to your own page.</p>
+              <ChitForm handle={lane.handle} scene="counter" fields={doc.chitFields} demo={lane.isDemo} />
+            </details>
+          </div>
         )}
       </section>
     </SceneRoot>
@@ -160,6 +161,7 @@ export function MenuScene({ lane }: { lane: PublicLane }) {
               laneName={doc.name}
               isDemo={lane.isDemo}
               upiName={doc.upi.vpa ? (doc.upi.name ?? doc.name) : null}
+              whatsapp={doc.contact.whatsapp?.replace(/\D/g, "") || null}
             />
           ) : (
             <EmptyBoard>
@@ -177,12 +179,25 @@ export function MenuScene({ lane }: { lane: PublicLane }) {
 }
 
 export function PostboxScene({ lane }: { lane: PublicLane }) {
+  // a sign-up needs an email to confirm it; until email can be sent, a real shop's page says so instead of taking one
+  const off = !lane.isDemo && !emailLive();
   return (
     <SceneRoot scene="postbox">
       <section className="mx-auto max-w-3xl px-4 pt-6">
-        <SceneHead lane={lane} scene="postbox" title={sceneInfo("postbox", modesOf(lane)).title} intro={lane.doc.postbox.pitch} />
+        <SceneHead lane={lane} scene="postbox" title={sceneInfo("postbox", modesOf(lane)).title} intro={off ? undefined : lane.doc.postbox.pitch} />
         <div className="mt-6 max-w-sm">
-          <PostboxForm handle={lane.handle} emailEnabled={emailLive() && !lane.isDemo} />
+          {off ? (
+            <div className="rounded-md border-2 border-dashed border-[var(--line)] p-4">
+              <p className="font-semibold">{lane.doc.name} does not send email updates yet.</p>
+              {lane.doc.scenes.includes("rooftop") && (
+                <WalkLink className="btn mt-3" href={`/w/${lane.handle}/rooftop`}>
+                  Contact {lane.doc.name}
+                </WalkLink>
+              )}
+            </div>
+          ) : (
+            <PostboxForm handle={lane.handle} emailEnabled={emailLive() && !lane.isDemo} />
+          )}
         </div>
       </section>
     </SceneRoot>

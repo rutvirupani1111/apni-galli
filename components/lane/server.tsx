@@ -7,13 +7,20 @@ import { Facade } from "@/components/art/facades";
 import { BrassToken, Clothesline, CoverMotif, Kite, PillarBox, Signboard, Toran, WaterTank } from "@/components/art/kit";
 import { computeStatus, hoursSummary } from "@/lib/status";
 import { rupees } from "@/lib/money";
+import { emailLive } from "@/lib/email";
+import type { SceneSlug } from "@/lib/dna";
 
 export function laneDna(lane: PublicLane): Dna {
   return dna(lane.doc.seed, lane.doc.pins, {}, ["gate", ...lane.doc.scenes]);
 }
 
+/** The pages a visitor can use. Email updates stay hidden on a real shop until email can actually be sent. */
+export function visibleScenes(lane: PublicLane): SceneSlug[] {
+  return lane.doc.scenes.filter((s) => s !== "postbox" || lane.isDemo || emailLive());
+}
+
 export function sceneOrder(lane: PublicLane): AnyScene[] {
-  return ["gate", ...lane.doc.scenes];
+  return ["gate", ...visibleScenes(lane)];
 }
 
 /** The drawing of a page's building. Decoration only: it never carries a label or a control. */

@@ -206,7 +206,7 @@ export default async function Plain({ params, searchParams }: { params: Promise<
       <nav aria-label="Pages" className="mt-4">
         <ul className="list-disc pl-6">
           {doc.scenes
-            .filter((sc) => (sc === "counter" ? lane.services.length > 0 : sc === "menu" ? lane.menu.length > 0 : true))
+            .filter((sc) => (sc === "counter" ? lane.services.length > 0 : sc === "menu" ? lane.menu.length > 0 : sc === "postbox" ? lane.isDemo || emailLive() : true))
             .map((sc) => (
               <li key={sc}>
                 <a href={`#${sc}`}>{sc === "counter" ? bookTitle : sceneInfo(sc, modes).title}</a>
@@ -332,7 +332,7 @@ export default async function Plain({ params, searchParams }: { params: Promise<
         </section>
       )}
 
-      {doc.scenes.includes("postbox") && (
+      {doc.scenes.includes("postbox") && (lane.isDemo || emailLive()) && (
         <section id="postbox" className="mt-8">
           <h2 className="text-2xl font-semibold">Email updates</h2>
           <p>{doc.postbox.pitch}</p>
@@ -345,7 +345,7 @@ export default async function Plain({ params, searchParams }: { params: Promise<
               ) : emailLive() ? (
                 "Check your inbox to confirm."
               ) : (
-                "Saved. This shop has not switched on email yet, so no confirmation was sent. You will get nothing until you confirm."
+                "Saved. Email updates have not started yet. Nothing is sent to you until you confirm by email."
               )}
             </p>
           ) : (

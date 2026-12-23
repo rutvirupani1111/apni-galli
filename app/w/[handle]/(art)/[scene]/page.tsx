@@ -14,7 +14,7 @@ export async function generateStaticParams() {
 export async function generateMetadata({ params }: { params: Promise<{ handle: string; scene: string }> }): Promise<Metadata> {
   const { handle, scene } = await params;
   const lane = await loadPublicLane(handle);
-  if (!lane || !SCENES.includes(scene as SceneSlug)) return {};
+  if (!lane || !SCENES.includes(scene as SceneSlug) || !lane.doc.scenes.includes(scene as SceneSlug)) return { title: "Page not found", robots: { index: false } };
   const m = sceneInfo(scene as SceneSlug, { counterMode: lane.doc.counterMode, menuMode: lane.doc.menuMode, trade: lane.trade });
   return { title: `${m.title}: ${lane.doc.name}`, description: lane.doc.tagline, alternates: { canonical: `/w/${handle}/${scene}` }, openGraph: { title: `${m.title}: ${lane.doc.name}`, description: lane.doc.tagline, images: [`/w/${handle}/og?scene=${scene}`] } };
 }

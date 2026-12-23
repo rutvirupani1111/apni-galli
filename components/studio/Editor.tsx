@@ -359,7 +359,7 @@ export function Editor({ laneId, handle, initial, version: v0, published }: { la
                   <button type="button" className="btn !min-h-11 !px-2 text-xs" onClick={() => change((x) => x.window.items.forEach((y) => y.id === it.id && (y.stamp = y.stamp === "sold" ? null : "sold")))} title="S">
                     Sold
                   </button>
-                  <button type="button" className="btn !min-h-11 !px-2 text-xs" onClick={() => change((x) => x.window.items.forEach((y) => y.id === it.id && (y.motif = (y.motif + 1) % 8)))}>
+                  <button type="button" className="btn !min-h-11 !px-2 text-xs" onClick={() => change((x) => x.window.items.forEach((y) => y.id === it.id && (y.motif = (y.motif + 1) % 12)))}>
                     Art
                   </button>
                   <button type="button" className="btn !min-h-11 !px-2 text-xs" aria-label="Move earlier" disabled={i === 0} onClick={() => change((x) => x.window.items.splice(i - 1, 0, x.window.items.splice(i, 1)[0]))}>

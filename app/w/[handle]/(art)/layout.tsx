@@ -26,12 +26,12 @@ export default async function LaneLayout({ children, params }: { children: React
   const now = new Date();
   const st = computeStatus({ tz: lane.tz, hours: lane.hours, closures: lane.closures }, now);
   return (
-    <div style={triadVars(d.palette) as React.CSSProperties} className="lane min-h-dvh pb-20">
+    <div style={triadVars(d.palette) as React.CSSProperties} className="lane min-h-dvh pb-20 md:pb-0">
       <KitDefs awning={d.awning} />
       <LaneProvider handle={lane.handle} tz={lane.tz} scenes={sceneOrder(lane)}>
         {lane.isDemo && <DemoBanner />}
-        <LaneHeader name={lane.doc.name} status={{ open: st.open, short: st.short, asof: now.toISOString() }} />
-        {children}
+        <LaneHeader name={lane.doc.name} status={{ open: st.open, short: st.short, asof: now.toISOString() }} items={plateItems(lane).map(({ scene, label }) => ({ scene, label }))} />
+        <main id="content">{children}</main>
         <footer className="mx-auto mt-16 max-w-6xl px-4 pb-6 text-sm">
           <div className="flex flex-col gap-2 border-t-2 border-dashed border-[var(--line)] pt-4 sm:flex-row sm:items-start sm:justify-between">
             <p>
@@ -42,7 +42,7 @@ export default async function LaneLayout({ children, params }: { children: React
             </p>
             <div className="flex flex-wrap items-start gap-x-4 gap-y-1">
               <a className="tap underline" href={`/report?lane=${lane.handle}`}>
-                Report
+                Report this page
               </a>
               <a className="tap underline" href="/privacy">
                 Privacy

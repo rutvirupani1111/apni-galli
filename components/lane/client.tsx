@@ -222,8 +222,8 @@ function shortWhen(iso: string, tz: string) {
 /** Free times today, said plainly: how many are left, or when the next one is. */
 export function freeLine(l: LiveState, tz: string): string | null {
   if (l.freeToday === null) return null;
-  if (l.freeToday > 0) return `${l.freeToday} ${l.freeToday === 1 ? "time" : "times"} free today`;
-  const next = l.nextFree ? ` Next free: ${shortWhen(l.nextFree, tz)}.` : "";
+  if (l.freeToday > 0) return `${l.freeToday} ${l.freeToday === 1 ? "time" : "times"} open today`;
+  const next = l.nextFree ? ` Next open time: ${shortWhen(l.nextFree, tz)}.` : "";
   return (l.todayTotal ?? 0) > 0 ? `Fully booked today.${next}` : `No more times today.${next}`;
 }
 
@@ -292,7 +292,7 @@ export function DeviceToggles() {
   };
   return (
     <details className="display-settings">
-      <summary className="tap cursor-pointer underline">Display</summary>
+      <summary className="tap cursor-pointer underline">Display settings</summary>
       <div className="mt-2 flex flex-wrap gap-2">
         <button type="button" className="btn toggle" aria-pressed={calm} onClick={() => set("calm", !calm)}>
           <span className="toggle-led" aria-hidden="true" />

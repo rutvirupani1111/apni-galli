@@ -520,4 +520,21 @@ with x as (
 update chits c set status = 'declined', decline_reason = 'Closed by the shop', updated_at = now() from x where c.id = x.id;
 `,
   },
+  {
+    name: "0008_booking_reasons_moves_recovery",
+    sql: `
+-- a declined booking keeps the shop's reason in its own column, so the customer's page can show it
+alter table bookings add column if not exists decline_reason text;
+update bookings set decline_reason = substring(note from '\\[declined: ([^\\]]*)\\]'),
+       note = nullif(btrim(regexp_replace(note, '\\n?\\[declined: [^\\]]*\\]', '', 'g')), '')
+ where note like '%[declined: %';
+-- a move into a time the shop must confirm keeps the old booking until the shop confirms the new one
+alter table bookings add column if not exists replaces uuid;
+-- a booking the customer cancelled shows in the shop's inbox until the shop has seen it
+alter table bookings add column if not exists cancelled_by text;
+alter table bookings add column if not exists cancelled_at timestamptz;
+-- a one-time recovery code (stored scrambled) lets an owner set a new password without email
+alter table owners add column if not exists recovery_hash text;
+`,
+  },
 ];

@@ -20,11 +20,16 @@ export async function GET(req: Request, { params }: { params: Promise<{ laneId: 
     const d = i.data as Record<string, unknown> & { fields?: Record<string, unknown>; service?: { en?: string } };
     const name = d.fields?.name ?? d.name ?? d.email ?? "";
     const contact = d.fields?.contact ?? d.contact ?? d.email ?? "";
-    const detail = i.type === "chit" ? (d.lines ? (d.lines as { qty: number; name: string }[]).map((l) => `${l.qty} x ${l.name}`).join("; ") : JSON.stringify(d.fields)) : i.type === "booking" ? d.service?.en : "subscriber";
+    // a question's answers as readable "Label: value" pairs, never raw JSON
+    const answers = Object.entries(d.fields ?? {})
+      .filter(([k, v]) => k !== "name" && k !== "contact" && v !== null && String(v).trim() !== "")
+      .map(([k, v]) => `${k.replace(/_/g, " ")}: ${v}`)
+      .join("; ");
+    const detail = i.type === "chit" ? (d.lines ? (d.lines as { qty: number; name: string }[]).map((l) => `${l.qty} x ${l.name}`).join("; ") : answers) : i.type === "booking" ? d.service?.en : "email sign-up";
     const total = typeof d.total === "number" ? (d.total / 100).toFixed(2) : "";
     rows.push([i.type, i.status, i.at, name, contact, detail, total, d.start ?? d.pickup_day ?? ""].map(cell).join(","));
   }
   return new Response(rows.join("\r\n"), {
-    headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="galla-${new Date().toISOString().slice(0, 10)}.csv"`, "Cache-Control": "no-store" },
+    headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="inbox-${new Date().toISOString().slice(0, 10)}.csv"`, "Cache-Control": "no-store" },
   });
 }

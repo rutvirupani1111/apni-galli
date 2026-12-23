@@ -7,6 +7,7 @@ import { dna } from "@/lib/dna";
 import { triadVars } from "@/lib/palette";
 import { Facade } from "@/components/art/facades";
 import { KitDefs } from "@/components/art/kit";
+import { RecoveryCode } from "@/components/studio/RecoveryCode";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Studio", robots: { index: false } };
@@ -17,7 +18,8 @@ async function logout() {
   redirect("/");
 }
 
-export default async function Studio() {
+export default async function Studio({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  const sp = await searchParams;
   const me = await currentOwner();
   if (!me) redirect("/login?next=/studio");
   const lanes = await withOwner(me.id, (q) =>
@@ -28,6 +30,7 @@ export default async function Studio() {
          from lanes l order by l.created_at`,
     ),
   );
+  const has = (await withOwner(me.id, (q) => q.query<{ has: boolean }>("select recovery_hash is not null as has from owners where id = $1", [me.id])))[0]?.has ?? false;
   return (
     <main className="mx-auto min-h-dvh max-w-5xl px-4 py-6">
       <KitDefs />
@@ -42,6 +45,11 @@ export default async function Studio() {
           </form>
         </div>
       </header>
+      {sp.reset === "1" && (
+        <p className="mt-6 rounded-md border-2 border-[#1e1b18] bg-[var(--paper)] p-3 text-[#1e1b18]" role="status">
+          Your password is changed. Your recovery code is used up, so make a new one below.
+        </p>
+      )}
       <h1 className="mast t-mast mt-8">Your websites</h1>
       <ul className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
         {lanes.map((l) => {
@@ -87,6 +95,15 @@ export default async function Studio() {
           </a>
         </li>
       </ul>
+      <section className="mt-12 max-w-xl border-t-2 border-dashed border-[var(--line)] pt-6" aria-labelledby="recovery-h">
+        <h2 id="recovery-h" className="sign text-2xl">
+          If you forget your password
+        </h2>
+        <p className="mt-1 text-[var(--muted)]">A recovery code lets you set a new password from the log-in page.</p>
+        <div className="mt-3">
+          <RecoveryCode has={has} />
+        </div>
+      </section>
     </main>
   );
 }

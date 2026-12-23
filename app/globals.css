@@ -575,6 +575,35 @@ h1[tabindex="-1"]:focus {
   outline-offset: -3px;
 }
 
+/* the same pages as a plain top menu, from 1024 px */
+.head-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 0.7rem;
+  border-bottom: 3px solid transparent;
+  color: #1e1b18;
+  text-decoration: none;
+  font-weight: 500;
+}
+.head-link:hover {
+  border-bottom-color: color-mix(in srgb, #1e1b18 35%, transparent);
+}
+.head-link.is-here {
+  border-bottom-color: #1e1b18;
+  font-weight: 600;
+}
+
+/* a closed panel opened by a button: a question below the booking, another date on a booked-up design */
+.ask-later > summary {
+  list-style: none;
+  cursor: pointer;
+  width: fit-content;
+}
+.ask-later > summary::-webkit-details-marker {
+  display: none;
+}
+
 /* numbered steps on the booking and order pages */
 .step-h {
   display: flex;
@@ -689,8 +718,10 @@ h1[tabindex="-1"]:focus {
   cursor: pointer;
   line-height: 1.2;
 }
-.time-btn:hover:not([disabled]) {
-  background: #fff;
+@media (hover: hover) {
+  .time-btn:hover:not([disabled]):not(.is-mine) {
+    background: #fff;
+  }
 }
 .time-btn[disabled] {
   cursor: not-allowed;
@@ -706,6 +737,13 @@ h1[tabindex="-1"]:focus {
   color: #fff4e0;
   background: #1e1b18;
   border-style: solid;
+}
+/* the booking being moved: its own time, marked as the customer's */
+.time-btn.is-current[disabled] {
+  border-style: solid;
+  color: #1e1b18;
+  background: color-mix(in srgb, var(--haldi) 40%, var(--paper));
+  cursor: default;
 }
 
 /* small facts next to an item: stock left, the per-person limit */
@@ -944,6 +982,9 @@ kbd,
 .hisaab-tile {
   min-height: 44px;
   cursor: pointer;
+  border: 2px solid #1e1b18;
+  background: var(--paper);
+  color: #1e1b18;
   transition: transform 150ms var(--spring-ui);
 }
 .hisaab-tile:active {

@@ -14,6 +14,7 @@ const Field = z.object({
 
 export const LaneDocSchema = z.object({
   name: z.string().trim().min(1).max(60),
+  kind: z.string().trim().max(40).optional(),
   nameHi: t(60).optional(),
   tagline: t(200),
   city: t(60),
@@ -45,7 +46,7 @@ export const LaneDocSchema = z.object({
           blurb: t(240),
           price_paise: z.number().int().min(0).max(100_000_000).nullable().optional(),
           stamp: z.enum(["sold", "booked"]).nullable().optional(),
-          motif: z.number().int().min(0).max(7),
+          motif: z.number().int().min(0).max(11),
           tag: t(20).optional(),
         }),
       )

@@ -4,6 +4,7 @@ import { withSystem } from "@/lib/db";
 import type { LaneDoc } from "@/lib/doc";
 import { PehlaKadam } from "@/components/studio/PehlaKadam";
 import { baseUrl } from "@/lib/url";
+import { emailLive } from "@/lib/email";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
@@ -37,7 +38,7 @@ export default async function Try({ searchParams }: { searchParams: Promise<Reco
           )}
         </span>
       </header>
-      <PehlaKadam loggedIn={!!me} remix={remix} host={new URL(baseUrl()).host} />
+      <PehlaKadam loggedIn={!!me} remix={remix} host={new URL(baseUrl()).host} emailOn={emailLive()} />
     </main>
   );
 }

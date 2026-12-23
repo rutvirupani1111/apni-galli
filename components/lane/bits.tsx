@@ -18,15 +18,17 @@ export function DemoBanner() {
   );
 }
 
-/** Sticky header: the shop name (a link home) and whether it is open right now. */
-export function LaneHeader({ name, status }: { name: string; status: { open: boolean; short: string; asof: string } }) {
+/** Sticky header: the shop name (a link home), the pages (on a laptop or desktop) and whether it is open right now. */
+export function LaneHeader({ name, status, items = [] }: { name: string; status: { open: boolean; short: string; asof: string }; items?: { scene: string; label: string }[] }) {
   const { handle, live } = useLane();
+  const path = usePathname();
+  const seg = path.split("/")[3] ?? "gate";
   // the status as of the last render paints first; the live island replaces it, with a 150 ms fade, only if it differs
   const short = live?.status.short ?? status.short;
   return (
     <header className="lane-header sticky top-0 z-40 border-b-2 border-[var(--soot)] bg-[var(--chalk)]">
       <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-2">
-        <WalkLink href={`/w/${handle}`} className="min-w-0">
+        <WalkLink href={`/w/${handle}`} className="min-w-0 shrink">
           <span
             id="header-sign"
             className="sign name-plate inline-flex min-h-11 max-w-full items-center rounded-[4px] border-2 border-[#1e1b18] px-3 py-1 text-xl leading-tight"
@@ -35,7 +37,24 @@ export function LaneHeader({ name, status }: { name: string; status: { open: boo
             <span className="[overflow-wrap:anywhere]">{name}</span>
           </span>
         </WalkLink>
-        <span className="ml-auto flex shrink-0 items-center gap-2 text-sm">
+        {/* from 768 px the pages sit here, as an ordinary top menu; phones keep the bar at the bottom */}
+        {items.length > 1 && (
+          <nav aria-label="Pages" className="ml-auto hidden md:block">
+            <ul className="flex flex-wrap items-center justify-end gap-x-1">
+              {items.map((it) => {
+                const here = it.scene === seg;
+                return (
+                  <li key={it.scene}>
+                    <WalkLink href={it.scene === "gate" ? `/w/${handle}` : `/w/${handle}/${it.scene}`} ariaCurrent={here ? "page" : undefined} className={`head-link ${here ? "is-here" : ""}`}>
+                      {it.label}
+                    </WalkLink>
+                  </li>
+                );
+              })}
+            </ul>
+          </nav>
+        )}
+        <span className={`ml-auto flex shrink-0 items-center gap-2 text-sm ${items.length > 1 ? "md:ml-3" : ""}`}>
           <OpenDot fallback={status.open} />
           <span key={short} className={live && live.status.short !== status.short ? "status-swap" : ""} data-asof={live ? undefined : status.asof}>
             {short}
@@ -54,7 +73,7 @@ export function StreetPlate({ items }: { items: { scene: string; label: string; 
   const cur = items.findIndex((i) => i.scene === seg);
   const href = (s: string) => (s === "gate" ? `/w/${handle}` : `/w/${handle}/${s}`);
   return (
-    <nav aria-label="Pages" className="street-plate fixed inset-x-0 bottom-0 z-40 border-t-2 border-[#1e1b18] bg-[var(--tin)] text-[#1e1b18]">
+    <nav aria-label="Pages" className="street-plate fixed inset-x-0 bottom-0 z-40 border-t-2 border-[#1e1b18] bg-[var(--tin)] text-[#1e1b18] md:hidden">
       <ul className="no-scrollbar mx-auto flex max-w-2xl overflow-x-auto" data-noswipe>
         {items.map((it, i) => {
           const here = i === cur;
@@ -68,7 +87,7 @@ export function StreetPlate({ items }: { items: { scene: string; label: string; 
                 <span className="h-5 w-6" aria-hidden="true">
                   {it.icon}
                 </span>
-                <span className="text-xs leading-tight">{it.label}</span>
+                <span className="text-sm leading-tight">{it.label}</span>
               </WalkLink>
             </li>
           );
@@ -128,7 +147,7 @@ export function PostboxForm({ handle, emailEnabled }: { handle: string; emailEna
           ) : (
             <>
               <p className="text-xl font-semibold">Saved.</p>
-              <p className="mt-1">This shop has not switched on email yet, so no confirmation was sent. You will get nothing until you confirm.</p>
+              <p className="mt-1">Email updates have not started yet. Nothing is sent to you until you confirm by email.</p>
             </>
           )}
         </div>
@@ -159,7 +178,7 @@ export function PostboxForm({ handle, emailEnabled }: { handle: string; emailEna
             {state === "busy" ? "Signing up…" : "Sign up"}
           </button>
           <p id="pb-help" className="text-sm text-[var(--muted)]">
-            We send a confirmation link first. Every email has a one-click unsubscribe.
+            {emailEnabled ? "We send a confirmation link first. Every email has a one-click unsubscribe." : "You get a link to confirm first. Every email has a one-click unsubscribe."}
           </p>
         </>
       )}

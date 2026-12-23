@@ -188,12 +188,26 @@ export async function confirmHold(
       [status, o.name, o.contact, o.note ?? null, publicToken, sh, svc.b_id, shareToken],
     );
     await metric(q, lane, "counter", "booked");
+    let keptOld: string | null = null;
     if (o.replaces) {
-      // reschedule: the old booking is cancelled in the same transaction as the new one is made, and points forward
-      await q.query(
-        "update bookings set status = 'cancelled', replaced_by = $3, updated_at = now() where public_token = $1 and lane_id = $2 and status in ('pending','confirmed')",
-        [o.replaces, lane.id, svc.b_id],
-      );
+      const old = (
+        await q.query<{ id: string; status: string; service_id: string; slot_s: string }>(
+          "select id, status, service_id, lower(slot) as slot_s from bookings where public_token = $1 and lane_id = $2 and status in ('pending','confirmed') for update",
+          [o.replaces, lane.id],
+        )
+      )[0];
+      if (old) {
+        // a change of time keeps the same class or service; a different one is a new booking
+        if (old.service_id !== svc.id) throw new HttpError(400, "same_service", "A change of time keeps the same booking. To book something else, cancel this booking first.");
+        if (status === "confirmed" || old.status === "pending") {
+          // the new time is booked (or the old one was only a request): the old booking goes now, and points forward
+          await q.query("update bookings set status = 'cancelled', replaced_by = $2, updated_at = now() where id = $1", [old.id, svc.b_id]);
+        } else {
+          // the old time was confirmed and the new one needs the shop's yes: the old booking stays until the shop confirms
+          await q.query("update bookings set replaces = $2 where id = $1", [svc.b_id, old.id]);
+          keptOld = new Date(old.slot_s).toISOString();
+        }
+      }
     }
     const doc = await publishedDoc(q, lane);
     const start = new Date(r[0].slot_s);
@@ -225,7 +239,50 @@ export async function confirmHold(
         });
       }
     }
-    return { publicToken, shareToken, status, start: start.toISOString(), end: end.toISOString(), service: svc.name.en, ics, tz: lane.tz, demo: lane.is_demo };
+    return { publicToken, shareToken, status, start: start.toISOString(), end: end.toISOString(), service: svc.name.en, ics, tz: lane.tz, demo: lane.is_demo, keptOld };
+  });
+}
+
+/** The booking a "Change time" link points at, so the booking page can keep its class and fill in the name. */
+export async function bookingByToken(handle: string, token: string) {
+  return withSystem(async (q) => {
+    const r = await q.query<{ service_id: string; start: string; name: string | null; contact: string | null; status: string }>(
+      `select b.service_id, lower(b.slot) as start, b.visitor_name as name, b.visitor_contact as contact, b.status
+         from bookings b join lanes l on l.id = b.lane_id
+        where l.handle = $1 and b.public_token = $2 and b.status in ('pending','confirmed') and lower(b.slot) > now()`,
+      [handle, token],
+    );
+    const b = r[0];
+    return b ? { service: b.service_id, start: new Date(b.start).toISOString(), name: b.name ?? "", contact: b.contact ?? "", status: b.status } : null;
+  });
+}
+
+/** The customer cancels their own booking. The time frees up, and the shop is told: it shows in the inbox until seen. */
+export async function cancelBooking(token: string): Promise<string | null> {
+  return withSystem(async (q) => {
+    const r = await q.query<{ handle: string; lane_id: string; owner_id: string; is_demo: boolean; name: string | null; service: string; slot_s: string; tz: string }>(
+      `update bookings b set status = 'cancelled', cancelled_by = 'customer', cancelled_at = now(), updated_at = now()
+         from lanes l, services s
+        where b.public_token = $1 and l.id = b.lane_id and s.id = b.service_id and b.status in ('pending','confirmed') and lower(b.slot) > now()
+        returning l.handle, l.id as lane_id, l.owner_id, l.is_demo, b.visitor_name as name, s.name->>'en' as service, lower(b.slot) as slot_s, l.tz`,
+      [token],
+    );
+    const x = r[0];
+    if (!x) return null;
+    if (!x.is_demo) {
+      const oe = await ownerEmail(q, x.owner_id);
+      const when = `${fmtDate(x.slot_s, x.tz)}, ${fmtTime(x.slot_s, x.tz)} ${tzLabel(x.tz)}`;
+      if (oe && !oe.is_demo)
+        await queueMail(q, {
+          laneId: x.lane_id,
+          ownerId: x.owner_id,
+          to: oe.email,
+          kind: "owner-cancel",
+          subject: `Cancelled by the customer: ${x.service}, ${when}`,
+          text: `${x.name ?? "A customer"} cancelled ${x.service} on ${when}. The time is free again.\nInbox: ${baseUrl()}/studio/${x.lane_id}/galla`,
+        });
+    }
+    return x.handle;
   });
 }
 

@@ -93,13 +93,15 @@ Change the time or cancel: ${baseUrl()}/c/${b.public_token}`,
       const p = tzParts(new Date(), l.tz);
       if (p.h < 8) continue;
       if (!(await claim(q, "digest", `${l.id}:${localDate(new Date(), l.tz)}`))) continue;
-      const c = await q.query<{ bk: number; chits: number; orders: number }>(
+      const c = await q.query<{ bk: number; chits: number; orders: number; cancelled: number }>(
         `select (select count(*)::int from bookings where lane_id = $1 and status in ('pending','confirmed') and (lower(slot) at time zone $2)::date = (now() at time zone $2)::date) as bk,
                 (select count(*)::int from chits where lane_id = $1 and kind = 'enquiry' and status in ('new','read') and created_at < now() - interval '2 hours') as chits,
-                (select count(*)::int from chits where lane_id = $1 and kind = 'order' and status in ('new','read','confirmed','paid')) as orders`,
+                (select count(*)::int from chits where lane_id = $1 and kind = 'order' and status in ('new','read','confirmed','paid')) as orders,
+                (select count(*)::int from bookings where lane_id = $1 and status = 'cancelled' and cancelled_by = 'customer' and replaced_by is null and not archived) as cancelled`,
         [l.id, l.tz],
       );
-      await queueMail(q, { laneId: l.id, ownerId: l.owner_id, to: l.email, kind: "digest", subject: `Today: ${c[0].bk} bookings, ${c[0].chits} questions waiting, ${c[0].orders} orders`, text: `${l.name}\nBookings today: ${c[0].bk}\nQuestions waiting over 2 hours: ${c[0].chits}\nOrders to prepare: ${c[0].orders}\n\nInbox: ${baseUrl()}/studio/${l.id}/galla` });
+      const cx = c[0].cancelled ? `\nCancelled by customers, not seen yet: ${c[0].cancelled}` : "";
+      await queueMail(q, { laneId: l.id, ownerId: l.owner_id, to: l.email, kind: "digest", subject: `Today: ${c[0].bk} bookings, ${c[0].chits} questions waiting, ${c[0].orders} orders`, text: `${l.name}\nBookings today: ${c[0].bk}\nQuestions waiting over 2 hours: ${c[0].chits}\nOrders to prepare: ${c[0].orders}${cx}\n\nInbox: ${baseUrl()}/studio/${l.id}/galla` });
       n++;
     }
     return n;

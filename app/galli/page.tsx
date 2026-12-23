@@ -9,7 +9,7 @@ import { KitDefs } from "@/components/art/kit";
 import { SiteHeader } from "@/components/site";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Examples", description: "Websites made with Apni Galli whose owners chose to be listed." };
+export const metadata: Metadata = { title: "Examples", description: "Websites made with Apni Galli. Open one to try it as a customer." };
 
 export default async function GalliWall({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
@@ -27,7 +27,7 @@ export default async function GalliWall({ searchParams }: { searchParams: Promis
       [trade, city, q],
     ),
   );
-  const cities = [...new Set(rows.map((r) => r.doc.city).filter(Boolean))];
+  const onlyDemos = rows.length > 0 && rows.every((r) => r.is_demo);
   return (
     <main className="min-h-dvh pb-8">
       <KitDefs />
@@ -35,31 +35,28 @@ export default async function GalliWall({ searchParams }: { searchParams: Promis
       <div className="mx-auto max-w-6xl px-4">
       <h1 className="mast t-mast mt-4">Examples</h1>
       <p className="text-[var(--muted)]">
-        {rows.length} {rows.length === 1 ? "website" : "websites"} made with Apni Galli. Only owners who chose to be listed are shown.
+        {onlyDemos || (!rows.length && !q && !trade && !city)
+          ? "Sample websites. Open one to try it as a customer."
+          : rows.length
+            ? `${rows.length} ${rows.length === 1 ? "website" : "websites"}. Only owners who chose to be listed are shown.`
+            : ""}
       </p>
-      <form className="mt-4 flex flex-wrap items-end gap-2" method="get">
-        <label className="text-sm">
-          <span className="sr-only">Search</span>
+      <form className="mt-4 flex max-w-md items-end gap-2" method="get" role="search">
+        <label className="min-w-0 flex-1 text-sm">
+          <span className="sr-only">Search by name</span>
           <input name="q" type="search" defaultValue={q ?? ""} className="input" placeholder="Search by name" />
         </label>
-        <select name="trade" defaultValue={trade ?? ""} className="input w-auto" aria-label="Kind of business">
-          <option value="">Every kind of business</option>
-          {Object.values(TRADES).map((t) => (
-            <option key={t.key} value={t.key}>
-              {t.label}
-            </option>
-          ))}
-        </select>
-        <select name="city" defaultValue={city ?? ""} className="input w-auto" aria-label="City">
-          <option value="">Every city</option>
-          {cities.map((c) => (
-            <option key={c}>{c}</option>
-          ))}
-        </select>
-        <button className="btn">Search</button>
+        <button className="btn shrink-0">Search</button>
       </form>
       <ul className="mt-8 grid grid-cols-2 gap-5 md:grid-cols-4">
-        {rows.length === 0 && <li className="col-span-full text-[var(--muted)]">No websites match this search.</li>}
+        {rows.length === 0 && (
+          <li className="col-span-full">
+            <p>{q ? `No websites match "${q}".` : "No websites match this search."}</p>
+            <a className="btn mt-3" href="/galli">
+              Clear search
+            </a>
+          </li>
+        )}
         {rows.map((r, i) => {
           const d = dna(r.doc.seed, r.doc.pins);
           return (
@@ -67,10 +64,8 @@ export default async function GalliWall({ searchParams }: { searchParams: Promis
               <a href={`/w/${r.handle}`} className="block h-full border-2 border-[#1e1b18] bg-[var(--paper)] p-2 text-[#1e1b18]" style={{ boxShadow: "var(--shadow-paper)" }}>
                 <Facade scene="gate" ctx={{ dna: d, name: r.doc.name, hi: r.doc.nameHi, seed: r.doc.seed }} />
                 <p className="mt-2 text-lg font-semibold leading-tight">{r.doc.name}</p>
-                <p className="text-sm">
-                  {r.doc.city || "Online"} · {TRADES[r.trade as keyof typeof TRADES]?.label}
-                  {r.is_demo ? " · demo" : ""}
-                </p>
+                <p className="text-sm">{[r.doc.kind || TRADES[r.trade as keyof typeof TRADES]?.short, r.doc.city].filter(Boolean).join(" · ")}</p>
+                {r.is_demo && <span className="mt-1 inline-block rounded-sm bg-[#1e1b18] px-1.5 text-xs font-semibold text-[#fff4e0]">Demo</span>}
               </a>
             </li>
           );

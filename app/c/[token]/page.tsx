@@ -3,14 +3,16 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { withSystem } from "@/lib/db";
-import { fmtDate, fmtTime, tzLabel } from "@/lib/time";
-import { orderCode, rupees, upiLink, UPI_RE } from "@/lib/money";
+import { ampm, fmtDate, fmtTime, tzLabel } from "@/lib/time";
+import { icsFile, orderCode, rupees, upiLink, UPI_RE } from "@/lib/money";
 import type { LaneDoc } from "@/lib/doc";
 import { triadVars } from "@/lib/palette";
 import { dna } from "@/lib/dna";
-import { HANDLE_RE, revalidateLane } from "@/lib/lane";
+import { HANDLE_RE, hoursOf, revalidateLane } from "@/lib/lane";
 import { emailLive } from "@/lib/email";
-import { EXPIRED_PREFIX, UNPAID_HOURS } from "@/lib/visitor";
+import { EXPIRED_PREFIX, UNPAID_HOURS, cancelBooking } from "@/lib/visitor";
+import { intervalsFor, type HoursRule, type Closure } from "@/lib/status";
+import { AutoRefresh } from "@/components/AutoRefresh";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Your order or booking", robots: { index: false } };
@@ -37,6 +39,8 @@ type Chit = {
   /** the private token, used only to derive the order code; never rendered */
   pt: string;
   replies: { body: string; created_at: string }[];
+  lane_id: string;
+  hours: { hours: HoursRule[]; closures: Closure[] } | null;
 };
 type Booking = {
   kind: "booking";
@@ -55,6 +59,15 @@ type Booking = {
   /** after a reschedule: the new booking's link (the share link when this page was opened through one) and start */
   moved_token: string | null;
   moved_s: string | null;
+  /** a move the shop has not confirmed yet: the new request's link and start (this booking stays until then) */
+  moving_token: string | null;
+  moving_s: string | null;
+  /** this booking is that new request: the start of the booking it would replace, and that booking's link */
+  replaces_s: string | null;
+  replaces_token: string | null;
+  decline_reason: string | null;
+  auto: boolean;
+  public_token: string | null;
 };
 
 async function load(token: string): Promise<Chit | Booking | null> {
@@ -62,20 +75,27 @@ async function load(token: string): Promise<Chit | Booking | null> {
   return withSystem(async (q) => {
     const c = await q.query<Omit<Chit, "kind" | "replies" | "ck"> & { ck: Chit["ck"] }>(
       `select c.id, c.kind as ck, c.status, c.fields, c.lines, c.total_paise, to_char(c.pickup_day,'YYYY-MM-DD') as pickup_day, c.read_at, c.paid_marked_at,
-              c.decline_reason, c.erased_at, c.created_at, l.handle, l.tz, v.doc, l.is_demo, c.public_token <> $1 as shared, c.public_token as pt
+              c.decline_reason, c.erased_at, c.created_at, l.handle, l.tz, v.doc, l.is_demo, c.public_token <> $1 as shared, c.public_token as pt, c.lane_id
          from chits c join lanes l on l.id = c.lane_id join lane_versions v on v.id = l.published_version_id where c.public_token = $1 or c.share_token = $1`,
       [token],
     );
     if (c[0]) {
       const replies = await q.query<{ body: string; created_at: string }>("select body, created_at from chit_replies where chit_id = $1 order by created_at", [c[0].id]);
-      return { kind: "chit", ...c[0], replies };
+      // an order's page says when pickup is open on its day
+      const hours = c[0].ck === "order" ? await hoursOf(q, c[0].lane_id) : null;
+      return { kind: "chit", ...c[0], replies, hours };
     }
     const b = await q.query<Omit<Booking, "kind">>(
       `select b.id, b.status, lower(b.slot) as slot_s, upper(b.slot) as slot_e, s.name->>'en' as service, b.visitor_name, b.created_at, l.handle, l.tz, v.doc, l.is_demo,
               b.public_token is distinct from $1 as shared,
-              case when b.public_token is distinct from $1 then nb.share_token else nb.public_token end as moved_token, lower(nb.slot) as moved_s
+              case when b.public_token is distinct from $1 then nb.share_token else nb.public_token end as moved_token, lower(nb.slot) as moved_s,
+              case when b.public_token is distinct from $1 then mv.share_token else mv.public_token end as moving_token, lower(mv.slot) as moving_s,
+              lower(ob.slot) as replaces_s, case when b.public_token is distinct from $1 then ob.share_token else ob.public_token end as replaces_token,
+              b.decline_reason, s.auto_confirm as auto, b.public_token
          from bookings b join services s on s.id = b.service_id join lanes l on l.id = b.lane_id join lane_versions v on v.id = l.published_version_id
          left join bookings nb on nb.id = b.replaced_by and nb.status in ('pending','confirmed','done')
+         left join lateral (select x.share_token, x.public_token, x.slot from bookings x where x.replaces = b.id and x.status = 'pending' order by x.created_at desc limit 1) mv on true
+         left join bookings ob on ob.id = b.replaces and ob.status in ('pending','confirmed') and b.status in ('pending','declined','cancelled')
         where b.public_token = $1 or b.share_token = $1`,
       [token],
     );
@@ -151,13 +171,8 @@ export default async function ChitStatus({ params, searchParams }: { params: Pro
   async function cancel(f: FormData) {
     "use server";
     if (f.get("confirm") !== "yes") redirect(`/c/${token}#cancel`);
-    const h = await withSystem(async (q) => {
-      const r = await q.query<{ handle: string }>(
-        "update bookings b set status = 'cancelled', updated_at = now() from lanes l where b.public_token = $1 and l.id = b.lane_id and b.status in ('pending','confirmed') and lower(b.slot) > now() returning l.handle",
-        [token],
-      );
-      return r[0]?.handle;
-    });
+    // the shop is told: the cancellation shows in its inbox until it has been seen
+    const h = await cancelBooking(token);
     if (h) revalidateLane(h);
     redirect(`/c/${token}`);
   }
@@ -186,8 +201,15 @@ export default async function ChitStatus({ params, searchParams }: { params: Pro
   if (x.kind === "booking") {
     const live = ["pending", "confirmed"].includes(x.status) && new Date(x.slot_s) > new Date();
     const label: Record<string, string> = { confirmed: "CONFIRMED", pending: "WAITING", cancelled: "CANCELLED", declined: "DECLINED", done: "DONE" };
+    const at = (iso: string) => `${fmtDate(iso, x.tz)}, ${fmtTime(iso, x.tz)}`;
+    // a calendar file only once the time is confirmed
+    const ics =
+      x.status === "confirmed" && live
+        ? `data:text/calendar;charset=utf-8,${encodeURIComponent(icsFile({ uid: x.public_token ?? x.id, start: new Date(x.slot_s), end: new Date(x.slot_e), title: `${x.service}, ${x.doc.name}`, where: x.doc.contact.address }))}`
+        : null;
     return shell(
       <>
+      {x.status === "pending" && <AutoRefresh />}
       <div className="chit mt-6 px-5 pb-6 pt-7 text-[#1e1b18]">
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -199,7 +221,36 @@ export default async function ChitStatus({ params, searchParams }: { params: Pro
         <p className="mt-4 font-semibold">
           {fmtDate(x.slot_s, x.tz, { long: true })}, {fmtTime(x.slot_s, x.tz)} to {fmtTime(x.slot_e, x.tz)} {tzNote}
         </p>
-        {x.status === "pending" && <p className="mt-1 text-sm">Waiting for {x.doc.name} to confirm. This page updates when they do.</p>}
+        {x.status === "pending" && <p className="mt-1">Waiting for confirmation from {x.doc.name}. This page updates when they answer.</p>}
+        {x.status === "pending" && x.replaces_s && (
+          <p className="mt-2 rounded border-2 border-dashed border-[#1e1b18] p-2 text-sm">
+            This is a change of time. Your booking on {at(x.replaces_s)} stays until {x.doc.name} confirms this new time.
+          </p>
+        )}
+        {live && x.moving_token && x.moving_s && (
+          <p className="mt-2 rounded border-2 border-dashed border-[#1e1b18] p-2 text-sm">
+            You asked to move this to{" "}
+            <a className="font-semibold underline" href={`/c/${x.moving_token}`}>
+              {at(x.moving_s)}
+            </a>
+            . This booking stays until {x.doc.name} confirms the new time.
+          </p>
+        )}
+        {x.status === "declined" && (
+          <p className="mt-2 rounded border-2 border-[var(--sindoor)] p-2">
+            {x.doc.name} declined {x.replaces_s ? "this change of time" : "this booking"}
+            {x.decline_reason ? `: ${x.decline_reason}` : "."}
+          </p>
+        )}
+        {["declined", "cancelled"].includes(x.status) && x.replaces_s && x.replaces_token && (
+          <p className="mt-2">
+            Your booking on{" "}
+            <a className="font-semibold underline underline-offset-2" href={`/c/${x.replaces_token}`}>
+              {at(x.replaces_s)}
+            </a>{" "}
+            is still on.
+          </p>
+        )}
         {x.status === "cancelled" && x.moved_token && x.moved_s && (
           <p className="mt-2">
             Moved to{" "}
@@ -211,9 +262,16 @@ export default async function ChitStatus({ params, searchParams }: { params: Pro
         {!x.shared && <p className="mt-1">Name: {x.visitor_name}</p>}
         {live && !x.shared && (
           <div className="mt-5 flex flex-wrap items-start gap-2">
-            <a className="btn" href={`/w/${x.handle}/counter?reschedule=${token}`}>
-              Change time
-            </a>
+            {ics && (
+              <a className="btn" href={ics} download="booking.ics">
+                Add to calendar
+              </a>
+            )}
+            {!x.moving_token && (
+              <a className="btn" href={`/w/${x.handle}/counter?reschedule=${token}`}>
+                Change time
+              </a>
+            )}
             <details id="cancel" className="confirm-step" open={sp.cancel === "1" || undefined}>
               <summary className="btn">Cancel booking</summary>
               <form action={cancel} className="mt-2 rounded border-2 border-[var(--sindoor)] p-3">
@@ -228,7 +286,7 @@ export default async function ChitStatus({ params, searchParams }: { params: Pro
         )}
       </div>
       <p className="mt-6 flex flex-wrap gap-x-6 gap-y-2">
-        {["cancelled", "declined"].includes(x.status) && !x.moved_token && !x.shared && (
+        {["cancelled", "declined"].includes(x.status) && !x.moved_token && !x.replaces_s && !x.shared && (
           <a className="tap font-semibold underline" href={`/w/${x.handle}/counter`}>
             Book another time
           </a>
@@ -257,14 +315,26 @@ export default async function ChitStatus({ params, searchParams }: { params: Pro
   const deadline = new Date(new Date(x.created_at).getTime() + (x.is_demo ? UNPAID_HOURS.demo : UNPAID_HOURS.real) * 3600000);
   const reason = x.decline_reason ?? "";
   const expired = x.status === "declined" && (reason.startsWith(EXPIRED_PREFIX) || reason.startsWith("Samay khatam"));
-  const fields = Object.entries(x.fields).filter(([k, v]) => k !== "contact" && v !== null && String(v).trim() !== "" && !(x.shared && ["name", "note"].includes(k)));
+  // the shop's form order (the database keeps its own key order); keys the form no longer has come last
+  const formRank = (k: string) => {
+    const i = order ? ["name", "note"].indexOf(k) : x.doc.chitFields.findIndex((f) => f.key === k);
+    return i === -1 ? 99 : i;
+  };
+  const fields = Object.entries(x.fields)
+    .filter(([k, v]) => k !== "contact" && k !== "about" && v !== null && String(v).trim() !== "" && !(x.shared && ["name", "note"].includes(k)))
+    .sort(([a], [b]) => formRank(a) - formRank(b));
+  const about = typeof x.fields.about === "string" && x.fields.about ? x.fields.about : null;
+  const pickupHours = order && x.pickup_day && x.hours ? intervalsFor(x.pickup_day, { tz: x.tz, ...x.hours }) : [];
+  const wa = x.doc.contact.whatsapp?.replace(/\D/g, "");
+  const waiting = x.status !== "declined" && !x.erased_at && (order ? open : x.replies.length === 0);
   const keeps = paid || ["confirmed", "paid", "done"].includes(x.status) || (order && x.status === "archived");
   // an order's own fields are fixed; an enquiry's labels come from the shop's form
-  const fieldLabel = (k: string) => (order ? ({ name: "Name", note: "Note" } as Record<string, string>)[k] : undefined) ?? x.doc.chitFields.find((f) => f.key === k)?.label ?? k;
+  const fieldLabel = (k: string) => (order ? ({ name: "Name", note: "Note" } as Record<string, string>)[k] : undefined) ?? x.doc.chitFields.find((f) => f.key === k)?.label ?? k.replace(/_/g, " ");
   const fieldValue = (k: string, v: string | number) => (x.doc.chitFields.find((f) => f.key === k)?.type === "date" && /^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? fmtDate(String(v), x.tz, { year: true }) : String(v));
 
   return shell(
     <>
+      {waiting && !x.shared && <AutoRefresh />}
       <h1 className="mast t-mast mt-6">{order ? `Order ${code}` : "Your question"}</h1>
       <ol className="mt-5 grid gap-2" style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0,1fr))` }} aria-label="Progress">
         {steps.map((s, i) => (
@@ -312,14 +382,21 @@ export default async function ChitStatus({ params, searchParams }: { params: Pro
                 <span className="tabular-nums">{rupees(x.total_paise ?? 0)}</span>
               </li>
             </ul>
-            {x.pickup_day && <p className="mt-2 font-semibold">Pickup: {fmtDate(x.pickup_day)}</p>}
+            {x.pickup_day && (
+              <p className="mt-2 font-semibold">
+                Pickup: {fmtDate(x.pickup_day)}
+                {pickupHours.length > 0 && `, ${pickupHours.map(([a, b]) => `${ampm(a)} to ${ampm(b)}`).join(" and ")}`}
+              </p>
+            )}
+            {x.doc.menu.pickupNote && <p className="mt-1 text-sm">{x.doc.menu.pickupNote}</p>}
           </>
         )}
+        {about && <p className="mt-3 font-semibold">About: {about}</p>}
         {fields.length > 0 && (
-          <dl className="mt-3 space-y-1">
+          <dl className="mt-3 grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)] gap-x-3 gap-y-1.5">
             {fields.map(([k, v]) => (
-              <div key={k} className="flex gap-2">
-                <dt className="shrink-0 font-semibold text-[#4a4038]">{fieldLabel(k)}:</dt>
+              <div key={k} className="contents">
+                <dt className="font-semibold text-[#4a4038]">{fieldLabel(k)}</dt>
                 <dd className="min-w-0 break-words">{fieldValue(k, v)}</dd>
               </div>
             ))}
@@ -342,6 +419,15 @@ export default async function ChitStatus({ params, searchParams }: { params: Pro
             <p className="font-semibold">Pay by UPI (sample)</p>
             <p>On a real shop, the customer pays the owner directly by UPI here.</p>
           </div>
+        )}
+        {order && wa && !x.shared && x.status !== "declined" && (
+          x.is_demo ? (
+            <p className="mt-3 text-sm">On a real shop, a button here opens WhatsApp with a message to {x.doc.name}.</p>
+          ) : (
+            <a className="btn mt-3" href={`https://wa.me/${wa}?text=${encodeURIComponent(`Hello ${x.doc.name}, about my order ${code}`)}`} target="_blank" rel="noreferrer">
+              Message {x.doc.name} on WhatsApp
+            </a>
+          )
         )}
       </div>
 
